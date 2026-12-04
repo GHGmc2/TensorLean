@@ -7,11 +7,22 @@
 
 TensorLean is the first framework for formally verifying production GPU kernels. Developers write a kernel's tensor-level specification, and TensorLean proves that the kernel's PTX code is data-race free, terminates, and is functionally correct against the specification within floating-point tolerance, on every input that satisfies the specification's preconditions and in every execution.
 
-For more details, please refer to our blog at [tensorlean.ai](https://tensorlean.ai).
+For more details, please refer to our [paper](https://arxiv.org/abs/2612.05654) and [blog](https://tensorlean.ai).
 
 ## Release
 
-We will soon release our paper and the specifications and mechanized Lean 4 proofs of the verified kernels.
+This repository contains TensorLean's Lean 4 PTX semantics, kernel specifications, and exported proofs:
+
+- [`lean/`](lean) — PTX operational semantics and proof-checking core.
+- [`specs/`](specs) — Tensor-level kernel specifications.
+- [`proofs/`](https://github.com/TensorLean/TensorLean.proof) — Exported Lean 4 proofs.
+
+```bash
+git clone --recurse-submodules https://github.com/TensorLean/TensorLean.git
+cd TensorLean
+lake -d lean exe cache get
+python3 proofs/tools/verify.py --build
+```
 
 ## Correctness Bugs Found by TensorLean
 

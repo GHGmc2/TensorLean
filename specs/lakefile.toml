@@ -1,0 +1,16 @@
+name = "specs"
+defaultTargets = ["Specs"]
+packagesDir = "../lean/.lake/packages"
+
+[leanOptions]
+autoImplicit = false
+weak.linter.dupNamespace = false
+weak.linter.internalConstructors = false
+
+[[require]]
+name = "PtxSem"
+path = "../lean"
+
+[[lean_lib]]
+name = "Specs"
+globs = ["CUDA.+", "CuTe.+"]
