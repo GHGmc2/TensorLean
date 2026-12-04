@@ -3,11 +3,15 @@
   <img alt="TensorLean: Formal Verification of Production GPU Kernels" src="assets/tensorlean-banner-dark.png#gh-dark-mode-only" width="71%">
 </p>
 
+<p align="center">
+  <a href="https://arxiv.org/abs/2612.05654"><b>Paper</b></a> &nbsp;·&nbsp;
+  <a href="https://tensorlean.ai"><b>Blog</b></a> &nbsp;·&nbsp;
+  <a href="https://github.com/TensorLean/TensorLean.proof"><b>Proofs</b></a>
+</p>
+
 ---
 
 TensorLean is the first framework for formally verifying production GPU kernels. Developers write a kernel's tensor-level specification, and TensorLean proves that the kernel's PTX code is data-race free, terminates, and is functionally correct against the specification within floating-point tolerance, on every input that satisfies the specification's preconditions and in every execution.
-
-For more details, please refer to our [paper](https://arxiv.org/abs/2612.05654) and [blog](https://tensorlean.ai).
 
 ## Release
 
