@@ -107,6 +107,20 @@ With TensorLean, we evaluated 2,078 open-source kernel instances across all 143 
 |  | [#1727](https://github.com/tile-ai/TileOPs/issues/1727) / [#1728](https://github.com/tile-ai/TileOPs/pull/1728) | Data race | `BatchNormFwdTrainKernel`: intra-block global memory read-write race caused by missing barrier |
 |  | [#1729](https://github.com/tile-ai/TileOPs/issues/1729) / [#1730](https://github.com/tile-ai/TileOPs/pull/1730) | Data race | `EngramGateConvBwdKernel`: inter-block global memory read-write race |
 
+## Citation
+
+```bibtex
+@misc{qiang2026tensorleanformalverificationproduction,
+  title={TensorLean: Formal Verification of Production GPU Kernels},
+  author={Wei Qiang and Ganxiang Yang and Yi Rong and Ronghui Gu},
+  year={2026},
+  eprint={2612.05654},
+  archivePrefix={arXiv},
+  primaryClass={cs.PL},
+  url={https://arxiv.org/abs/2612.05654},
+}
+```
+
 ## Contact
 
 contact@tensorlean.ai
