@@ -1104,6 +1104,132 @@ theorem Before.of_two_hops (hE : M.Exact P) (hN : M.Enough P) (hG1 : M.NoEarlyAr
   have hop1 := Before.of_one_hop hE hN hG1 h1 hc₁ hw₁ hle₁ hmid
   exact Before.of_one_hop hE hN hG1 (Or.inr hop1) hc₂ hw₂ hle₂ h2
 
+/-! ### Restricted Memory-Causality Happens-Before (`EdgeWhen`, `BeforeWhen`) -/
+
+/-- Restricted synchronization edges allowing `.prog` and only `.phase` edges satisfying `allow a b`.
+Used by DRF memory-causality tracking to exclude non-cumulative async-issue edges (PTX ISA §8.9.1.1:
+CTA→copy-thread `copyObjId` and non-releasing `mbarArrive` arrivals) while keeping all synchronization
+edges for DLF (`Edge` / `Before`). -/
+inductive EdgeWhen (M : SyncModel T) (P : SyncPlan T) (allow : SyncEv T → SyncEv T → Prop) :
+    SyncEv T → SyncEv T → Prop
+  | prog {t : Fin T} {i : Nat} : i + 1 < (M.prog t).length → EdgeWhen M P allow (t, i) (t, i + 1)
+  | phase {a b : SyncEv T} {o : Nat} :
+      M.contribObj? a = some o → M.waitObj? b = some o → P.num a = P.num b →
+      allow a b → EdgeWhen M P allow a b
+
+def AxiomsWhen (M : SyncModel T) (P : SyncPlan T) (allow : SyncEv T → SyncEv T → Prop)
+    (ts : SyncEv T → ℤ) : Prop :=
+  ∀ a b, M.EdgeWhen P allow a b → ts a < ts b
+
+def BeforeWhen (M : SyncModel T) (P : SyncPlan T) (allow : SyncEv T → SyncEv T → Prop)
+    (x y : SyncEv T) : Prop :=
+  ∀ ts, M.AxiomsWhen P allow ts → ts x < ts y
+
+/-- Every `.waitRound o` at round `> 0` on thread `t` is preceded earlier in thread `t`'s program
+by a `.waitRound o` at round `≥ n - 1` (satisfied unconditionally by auto-numbered `bar.sync`
+rounds `0, 1, 2, ...` from `numberRawActs`). -/
+def RoundPrev (M : SyncModel T) (P : SyncPlan T) (o : Nat) (t : Fin T) : Prop :=
+  ∀ i, M.act t i = some (.waitRound o) →
+    P.num (t, i) ≤ 0 ∨
+    ∃ i' < i, M.act t i' = some (.waitRound o) ∧ P.num (t, i) ≤ P.num (t, i') + 1
+
+theorem BeforeWhen.of_edge {allow : SyncEv T → SyncEv T → Prop} {a b : SyncEv T}
+    (h : M.EdgeWhen P allow a b) : M.BeforeWhen P allow a b :=
+  fun _ hts => hts a b h
+
+theorem BeforeWhen.trans {allow : SyncEv T → SyncEv T → Prop} {a b c : SyncEv T}
+    (hab : M.BeforeWhen P allow a b) (hbc : M.BeforeWhen P allow b c) :
+    M.BeforeWhen P allow a c :=
+  fun ts hts => (hab ts hts).trans (hbc ts hts)
+
+theorem BeforeWhen.mono {allow₁ allow₂ : SyncEv T → SyncEv T → Prop}
+    (hsub : ∀ a b, allow₁ a b → allow₂ a b) {a b : SyncEv T}
+    (h : M.BeforeWhen P allow₁ a b) : M.BeforeWhen P allow₂ a b :=
+  fun ts hts => h ts fun x y hxy => hts x y (by
+    cases hxy with
+    | prog hp => exact .prog hp
+    | phase hc hw hn ha => exact .phase hc hw hn (hsub _ _ ha))
+
+theorem BeforeWhen.to_before {allow : SyncEv T → SyncEv T → Prop} {a b : SyncEv T}
+    (h : M.BeforeWhen P allow a b) : M.Before P a b :=
+  fun ts hts => h ts fun x y hxy => hts x y (by
+    cases hxy with
+    | prog hp => exact .prog hp
+    | phase hc hw hn _ => exact .phase hc hw hn)
+
+theorem BeforeWhen.of_prog {allow : SyncEv T → SyncEv T → Prop} {t : Fin T} {i j : Nat}
+    (hij : i < j) (hj : j < (M.prog t).length) :
+    M.BeforeWhen P allow (t, i) (t, j) := by
+  have hrec : ∀ d > 0, i + d < (M.prog t).length → M.BeforeWhen P allow (t, i) (t, i + d) := by
+    intro d
+    induction d with
+    | zero => intro hd; omega
+    | succ d ih =>
+      intro _ hlt
+      cases d with
+      | zero => exact BeforeWhen.of_edge (.prog (by simpa using hlt))
+      | succ d' =>
+        exact (ih (by omega) (by omega)).trans (BeforeWhen.of_edge (.prog (by omega)))
+  have heq : j = i + (j - i) := by omega
+  rw [heq]
+  exact hrec (j - i) (by omega) (by omega)
+
+theorem BeforeWhen.of_contrib_eq_wait {allow : SyncEv T → SyncEv T → Prop}
+    {o : Nat} {c w : SyncEv T}
+    (hc : M.contribObj? c = some o) (hw : M.waitObj? w = some o)
+    (heq : P.num c = P.num w) (hallow : allow c w) :
+    M.BeforeWhen P allow c w :=
+  BeforeWhen.of_edge (.phase hc hw heq hallow)
+
+/-- Restricted happens-before from any releasing contributor `c` to any `.waitParity` event `w`
+at `P.num c ≤ P.num w` on the same object `o`, directly from `Exact` and `WellNumbered` without
+crossing any intermediate copy-thread or non-releasing edges. -/
+theorem BeforeWhen.of_contrib_le_waitParity {allow : SyncEv T → SyncEv T → Prop}
+    (hE : M.Exact P) (hW : M.WellNumbered P)
+    {o p : Nat} {c w : SyncEv T}
+    (hc : M.contribObj? c = some o) (hw : M.act w.1 w.2 = some (.waitParity o p))
+    (hle : P.num c ≤ P.num w) (hallow : ∀ i', allow c (w.1, i')) :
+    M.BeforeWhen P allow c w := by
+  rcases w with ⟨t, i⟩
+  have hrec : ∀ i, ∀ p, M.act t i = some (.waitParity o p) → P.num c ≤ P.num (t, i) →
+      M.BeforeWhen P allow c (t, i) := by
+    intro i
+    induction i using Nat.strongRecOn with
+    | ind i ih =>
+      intro p hact hle'
+      by_cases heq : P.num c = P.num (t, i)
+      · exact BeforeWhen.of_edge (.phase hc (waitObj?_eq.2 (Or.inl ⟨p, hact⟩)) heq (hallow i))
+      · have hc0 := (hE.contrib o c hc).2.1
+        obtain ⟨_, hprev⟩ := hW.parity t i o p hact
+        rcases hprev with hle0 | ⟨i', hi', p', hact', hstep⟩
+        · omega
+        · exact (ih i' hi' p' hact' (by omega)).trans (BeforeWhen.of_prog hi' (act_lt hact))
+  exact hrec i p hw hle
+
+/-- Restricted happens-before from any releasing contributor `c` to any `.waitRound` event `w`
+at `P.num c ≤ P.num w` on the same object `o`, directly from `Exact` and `RoundPrev`. -/
+theorem BeforeWhen.of_contrib_le_waitRound {allow : SyncEv T → SyncEv T → Prop}
+    (hE : M.Exact P) {o : Nat} {c w : SyncEv T}
+    (hR : M.RoundPrev P o w.1)
+    (hc : M.contribObj? c = some o) (hw : M.act w.1 w.2 = some (.waitRound o))
+    (hle : P.num c ≤ P.num w) (hallow : ∀ i', allow c (w.1, i')) :
+    M.BeforeWhen P allow c w := by
+  rcases w with ⟨t, i⟩
+  dsimp only at hR
+  have hrec : ∀ i, M.act t i = some (.waitRound o) → P.num c ≤ P.num (t, i) →
+      M.BeforeWhen P allow c (t, i) := by
+    intro i
+    induction i using Nat.strongRecOn with
+    | ind i ih =>
+      intro hact hle'
+      by_cases heq : P.num c = P.num (t, i)
+      · exact BeforeWhen.of_edge (.phase hc (waitObj?_eq.2 (Or.inr hact)) heq (hallow i))
+      · have hc0 := (hE.contrib o c hc).2.1
+        rcases hR i hact with hle0 | ⟨i', hi', hact', hstep⟩
+        · omega
+        · exact (ih i' hi' hact' (by omega)).trans (BeforeWhen.of_prog hi' (act_lt hact))
+  exact hrec i hw hle
+
 end Proofs
 end SyncModel
 

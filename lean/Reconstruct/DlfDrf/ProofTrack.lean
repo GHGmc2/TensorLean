@@ -692,7 +692,17 @@ structure SyncActTag where
   path      : List Nat
   iters     : List (Nat × Nat)
   isCopy    : Bool := false
+  releasing : Bool := true
   deriving BEq, Repr, Inhabited
+
+/-- Whether a CTA-side `SyncOpSym` is cumulative releasing for memory causality (PTX ISA §8.9.1.1,
+§9.7.15.2, §9.7.17.4): excludes non-releasing mbarriers, async issue ops (`tmaLoad`, `cpIssue`,
+`wgIssue`), and non-`bar.warp.sync` warp collectives (tag `10` is `bar.warp.sync`). -/
+def SyncOpSym.ctaReleasing : SyncOpSym → Bool
+  | .mbarArrive _ _ _ rel | .mbarArriveDyn _ _ _ rel => rel
+  | .tmaLoad .. | .tmaLoadAt .. | .tmaLoadDyn .. | .cpIssue .. | .wgIssue _ => false
+  | .warpCollective kind _ => kind == 10
+  | _ => true
 
 namespace DlfSummary
 
@@ -728,8 +738,10 @@ def evalItemsTagged (t : Nat) (env : Var → Option (Val 𝕜)) (M₀ : Mem 𝕜
         if evalInt envI M₀ guard != some 1 then
           ([], [])
         else
-          let tag : SyncActTag := { issuerTid := t, path := pathPfx ++ [place], iters, isCopy := false }
-          let ctag : SyncActTag := { tag with isCopy := true }
+          let tag : SyncActTag :=
+            { issuerTid := t, path := pathPfx ++ [place], iters, isCopy := false, releasing := op.ctaReleasing }
+          let ctag : SyncActTag :=
+            { issuerTid := t, path := pathPfx ++ [place], iters, isCopy := true, releasing := true }
           let nVal := (evalInt envI M₀ numTerm).getD 0
           let (rawA, rawC) : List (SyncAct × ℤ × Bool) × List (List (SyncAct × ℤ)) :=
             match op with
@@ -737,7 +749,7 @@ def evalItemsTagged (t : Nat) (env : Var → Option (Val 𝕜)) (M₀ : Mem 𝕜
               ([(.contrib (barObjId id) 1, 0, true)], [])
             | .barArrive id _ =>
               ([(.contrib (barObjId id) 1, nVal, false)], [])
-            | .mbarArrive b c _ =>
+            | .mbarArrive b c _ _ =>
               let amt := ((evalInt envI M₀ c).getD 1).toNat
               ([(.contrib (mbarObjId b) (max 1 amt), nVal, false)], [])
             | .mbarExpectTx _ _ => ([], [])
@@ -773,7 +785,7 @@ def evalItemsTagged (t : Nat) (env : Var → Option (Val 𝕜)) (M₀ : Mem 𝕜
               let bytes := max 1 ((evalInt envI M₀ bytesTerm).getD 1).toNat
               ([(.contrib cidObj 1, 0, false)],
                [[(.waitParity cidObj 0, 0), (.contrib (mbarObjId b) bytes, nVal)]])
-            | .mbarArriveDyn mTerm c _ =>
+            | .mbarArriveDyn mTerm c _ _ =>
               let b := ((evalInt envI M₀ mTerm).getD 0).toNat
               let amt := ((evalInt envI M₀ c).getD 1).toNat
               ([(.contrib (mbarObjId b) (max 1 amt), nVal, false)], [])
@@ -818,8 +830,10 @@ def evalItemsTaggedOpt (warpTid? : Option Nat) (t : Nat) (env : Var → Option (
         if evalInt envI M₀ guard != some 1 then
           ([], [])
         else
-          let tag : SyncActTag := { issuerTid := t, path := pathPfx ++ [place], iters, isCopy := false }
-          let ctag : SyncActTag := { tag with isCopy := true }
+          let tag : SyncActTag :=
+            { issuerTid := t, path := pathPfx ++ [place], iters, isCopy := false, releasing := op.ctaReleasing }
+          let ctag : SyncActTag :=
+            { issuerTid := t, path := pathPfx ++ [place], iters, isCopy := true, releasing := true }
           let nVal := (evalInt envI M₀ numTerm).getD 0
           let (rawA, rawC) : List (SyncAct × ℤ × Bool) × List (List (SyncAct × ℤ)) :=
             match op with
@@ -827,7 +841,7 @@ def evalItemsTaggedOpt (warpTid? : Option Nat) (t : Nat) (env : Var → Option (
               ([(.contrib (barObjId id) 1, 0, true)], [])
             | .barArrive id _ =>
               ([(.contrib (barObjId id) 1, nVal, false)], [])
-            | .mbarArrive b c _ =>
+            | .mbarArrive b c _ _ =>
               let amt := ((evalInt envI M₀ c).getD 1).toNat
               ([(.contrib (mbarObjId b) (max 1 amt), nVal, false)], [])
             | .mbarExpectTx _ _ => ([], [])
@@ -863,7 +877,7 @@ def evalItemsTaggedOpt (warpTid? : Option Nat) (t : Nat) (env : Var → Option (
               let bytes := max 1 ((evalInt envI M₀ bytesTerm).getD 1).toNat
               ([(.contrib cidObj 1, 0, false)],
                [[(.waitParity cidObj 0, 0), (.contrib (mbarObjId b) bytes, nVal)]])
-            | .mbarArriveDyn mTerm c _ =>
+            | .mbarArriveDyn mTerm c _ _ =>
               let b := ((evalInt envI M₀ mTerm).getD 0).toNat
               let amt := ((evalInt envI M₀ c).getD 1).toNat
               ([(.contrib (mbarObjId b) (max 1 amt), nVal, false)], [])
@@ -916,15 +930,17 @@ def evalItemsTaggedExt (folds : List CarriedFoldSpec) (hasRed : Bool)
           ([], [])
         else
           let nVal := (ev envI M₀ numTerm).getD 0
-          let tag : SyncActTag := ⟨t, pathPfx ++ [place], iters, false⟩
-          let ctag : SyncActTag := ⟨t, pathPfx ++ [place], iters, true⟩
+          let tag : SyncActTag :=
+            { issuerTid := t, path := pathPfx ++ [place], iters, isCopy := false, releasing := op.ctaReleasing }
+          let ctag : SyncActTag :=
+            { issuerTid := t, path := pathPfx ++ [place], iters, isCopy := true, releasing := true }
           let (rawA, rawC) : List (SyncAct × ℤ × Bool) × List (List (SyncAct × ℤ)) :=
             match op with
             | .barSync id _ =>
               ([(.contrib (barObjId id) 1, 0, true)], [])
             | .barArrive id _ =>
               ([(.contrib (barObjId id) 1, nVal, false)], [])
-            | .mbarArrive b c _ =>
+            | .mbarArrive b c _ _ =>
               let amt := ((ev envI M₀ c).getD 1).toNat
               ([(.contrib (mbarObjId b) (max 1 amt), nVal, false)], [])
             | .mbarExpectTx _ _ => ([], [])
@@ -960,7 +976,7 @@ def evalItemsTaggedExt (folds : List CarriedFoldSpec) (hasRed : Bool)
               let bytes := max 1 ((ev envI M₀ bytesTerm).getD 1).toNat
               ([(.contrib cidObj 1, 0, false)],
                [[(.waitParity cidObj 0, 0), (.contrib (mbarObjId b) bytes, nVal)]])
-            | .mbarArriveDyn mTerm c _ =>
+            | .mbarArriveDyn mTerm c _ _ =>
               let b := ((ev envI M₀ mTerm).getD 0).toNat
               let amt := ((ev envI M₀ c).getD 1).toNat
               ([(.contrib (mbarObjId b) (max 1 amt), nVal, false)], [])
@@ -995,7 +1011,8 @@ def evalItemsTaggedExt (folds : List CarriedFoldSpec) (hasRed : Bool)
 def allEvaluatedThreadsTagged (S : DlfSummary) (L : Launch 𝕜) (cid : Dim3) (M₀ : Mem 𝕜) (cuts : CutVal) :
     Array (List (SyncActTag × SyncAct × ℤ)) :=
   if S.dynamicCopyWg then
-    (S.allEvaluatedThreads L cid M₀ cuts).map fun xs => xs.map fun p => (⟨0, [], [], false⟩, p)
+    (S.allEvaluatedThreads L cid M₀ cuts).map fun xs =>
+      xs.map fun p => ({ issuerTid := 0, path := [], iters := [], isCopy := true, releasing := false }, p)
   else
     let perTid := (List.range S.ntid).map fun t =>
       match S.groups.find? (fun g => g.threads.contains t) with
@@ -1125,7 +1142,7 @@ def EvAtOrAfterDone (S : DlfSummary) (L : Launch 𝕜) (cid : Dim3) (M₀ : Mem 
       (a.donePath ≠ [] ∧ S.hasCopyOpAt a.group a.syncPath = false ∧ tag.isCopy = false ∧
         ProgramPosLe a.donePath (shiftDoneIters a.doneDelta iters) tag.path tag.iters)
     else
-      (tag.isCopy = false ∧ ProgramPosLe a.syncPath iters tag.path tag.iters)) ∨
+      (tag.isCopy = false ∧ tag.releasing = true ∧ ProgramPosLe a.syncPath iters tag.path tag.iters)) ∨
   -- PTX ISA §9.7.14.5 (`wgmma.wait_group`, cf. `HB/AccessDone.lean:35`): a warpgroup's `wgmma`
   -- SMEM reads are complete once any thread of that warpgroup completes `wgmma.wait_group` on
   -- the same warpgroup completion object (`o % 5 = 3`) and round as thread `t`'s `donePath` wait.
@@ -1499,6 +1516,737 @@ theorem eventTag?_act_num (S : DlfSummary) (L : Launch 𝕜) (cid : Dim3) (M₀ 
       exact Option.some.inj this.symm
     simp [hget', hi]
 
+/-- Memory-causality phase-edge filter on `S.syncModel` (PTX ISA §8.9.1.1): excludes non-cumulative
+CTA→copy-thread `copyObjId` edges (`a.1.1 < S.ntid ∧ b.1.1 ≥ S.ntid`) and any phase edge whose
+contributing event `a` is tagged non-releasing (`tag.releasing = false`, e.g. CTA-side `tmaLoad`/
+`cpIssue` launches and non-releasing `mbarArrive`/`mbarArriveDyn`). -/
+def memPhaseAllow (S : DlfSummary) (L : Launch 𝕜) (cid : Dim3) (M₀ : Mem 𝕜) (cuts : CutVal)
+    (a b : SyncEv (S.numSyncThreads L cid M₀ cuts)) : Prop :=
+  (a.1.1 < S.ntid → b.1.1 < S.ntid) ∧
+  (∀ tag, S.eventTag? L cid M₀ cuts a = some tag → tag.releasing = true)
+
+private theorem foldl_copies_prop {α : Type} (ks : List Nat)
+    (step : Nat → List α × List (List (SyncActTag × SyncAct × ℤ)))
+    (P : SyncActTag × SyncAct × ℤ → Prop)
+    (hstep : ∀ k cp x, cp ∈ (step k).2 → x ∈ cp → P x)
+    (aAcc : List α) (cAcc : List (List (SyncActTag × SyncAct × ℤ)))
+    (hcAcc : ∀ cp ∈ cAcc, ∀ x ∈ cp, P x) :
+    ∀ cp ∈ (ks.foldl (init := (aAcc, cAcc)) fun (a, c) k =>
+      let (bA, bC) := step k; (a ++ bA, c ++ bC)).2, ∀ x ∈ cp, P x := by
+  induction ks generalizing aAcc cAcc with
+  | nil => exact hcAcc
+  | cons k rest ih =>
+    simp only [List.foldl_cons]
+    apply ih
+    intro cp hcp x hx
+    rcases List.mem_append.mp hcp with h1 | h2
+    · exact hcAcc cp h1 x hx
+    · exact hstep k cp x h2 hx
+
+private theorem evalItemsTagged_copies_isCopy (t : Nat) (env : Var → Option (Val 𝕜)) (M₀ : Mem 𝕜)
+    (pathPfx : List Nat) (iters : List (Nat × Nat)) (items : List SyncItemSummary) :
+    ∀ cp ∈ (evalItemsTagged t env M₀ pathPfx iters items).2, ∀ x ∈ cp, x.1.isCopy = true := by
+  match items with
+  | [] => simp [evalItemsTagged]
+  | item :: rest =>
+    have hrest := evalItemsTagged_copies_isCopy t env M₀ pathPfx iters rest
+    intro cp hcp x hx
+    unfold evalItemsTagged at hcp
+    rcases List.mem_append.mp hcp with hcur | htail
+    · cases item with
+      | op site place guard op numTerm =>
+        dsimp only at hcur
+        split at hcur
+        · cases hcur
+        · cases op <;> simp at hcur <;> rcases hcur with rfl <;> simp at hx <;> rcases hx with rfl | rfl <;> rfl
+      | loop depth site place guard trips _ body =>
+        dsimp only at hcur
+        split at hcur
+        · cases hcur
+        · exact foldl_copies_prop
+            (List.range ((evalInt (iterListEnv env iters) M₀ trips).getD 0).toNat)
+            (fun k => evalItemsTagged t env M₀ (pathPfx ++ [place]) ((depth, k) :: iters) body)
+            (fun y => y.1.isCopy = true)
+            (fun k cp x hcp hx => evalItemsTagged_copies_isCopy t env M₀ (pathPfx ++ [place]) ((depth, k) :: iters) body cp hcp x hx)
+            [] [] (by simp) cp hcur x hx
+    · exact hrest cp htail x hx
+
+private theorem evalItemsTaggedOpt_copies_isCopy (warpTid? : Option Nat) (t : Nat)
+    (env : Var → Option (Val 𝕜)) (M₀ : Mem 𝕜)
+    (pathPfx : List Nat) (iters : List (Nat × Nat)) (items : List SyncItemSummary) :
+    ∀ cp ∈ (evalItemsTaggedOpt warpTid? t env M₀ pathPfx iters items).2, ∀ x ∈ cp, x.1.isCopy = true := by
+  match items with
+  | [] => simp [evalItemsTaggedOpt]
+  | item :: rest =>
+    have hrest := evalItemsTaggedOpt_copies_isCopy warpTid? t env M₀ pathPfx iters rest
+    intro cp hcp x hx
+    unfold evalItemsTaggedOpt at hcp
+    rcases List.mem_append.mp hcp with hcur | htail
+    · cases item with
+      | op site place guard op numTerm =>
+        dsimp only at hcur
+        split at hcur
+        · cases hcur
+        · cases op with
+          | warpSyncNum _ _ => cases warpTid? <;> simp at hcur
+          | _ => simp at hcur <;> rcases hcur with rfl <;> simp at hx <;> rcases hx with rfl | rfl <;> rfl
+      | loop depth site place guard trips _ body =>
+        dsimp only at hcur
+        split at hcur
+        · cases hcur
+        · exact foldl_copies_prop
+            (List.range ((evalInt (iterListEnv env iters) M₀ trips).getD 0).toNat)
+            (fun k => evalItemsTaggedOpt warpTid? t env M₀ (pathPfx ++ [place]) ((depth, k) :: iters) body)
+            (fun y => y.1.isCopy = true)
+            (fun k cp x hcp hx => evalItemsTaggedOpt_copies_isCopy warpTid? t env M₀ (pathPfx ++ [place]) ((depth, k) :: iters) body cp hcp x hx)
+            [] [] (by simp) cp hcur x hx
+    · exact hrest cp htail x hx
+
+private theorem evalItemsTaggedExt_copies_isCopy (folds : List CarriedFoldSpec) (hasRed : Bool)
+    (t : Nat) (env : Var → Option (Val 𝕜)) (M₀ : Mem 𝕜)
+    (pathPfx : List Nat) (iters : List (Nat × Nat)) (items : List SyncItemSummary) :
+    ∀ cp ∈ (evalItemsTaggedExt folds hasRed t env M₀ pathPfx iters items).2, ∀ x ∈ cp, x.1.isCopy = true := by
+  match items with
+  | [] => simp [evalItemsTaggedExt]
+  | item :: rest =>
+    have hrest := evalItemsTaggedExt_copies_isCopy folds hasRed t env M₀ pathPfx iters rest
+    intro cp hcp x hx
+    unfold evalItemsTaggedExt at hcp
+    rcases List.mem_append.mp hcp with hcur | htail
+    · cases item with
+      | op site place guard op numTerm =>
+        dsimp only at hcur
+        split at hcur
+        · cases hcur
+        · cases op <;> simp at hcur <;> rcases hcur with rfl <;> simp at hx <;> rcases hx with rfl | rfl <;> rfl
+      | loop depth site place guard trips _ body =>
+        dsimp only at hcur
+        split at hcur
+        · cases hcur
+        · exact foldl_copies_prop
+            (List.range ((evalIntExt folds hasRed (iterListEnv env iters) M₀ trips).getD 0).toNat)
+            (fun k => evalItemsTaggedExt folds hasRed t env M₀ (pathPfx ++ [place]) ((depth, k) :: iters) body)
+            (fun y => y.1.isCopy = true)
+            (fun k cp x hcp hx => evalItemsTaggedExt_copies_isCopy folds hasRed t env M₀ (pathPfx ++ [place]) ((depth, k) :: iters) body cp hcp x hx)
+            [] [] (by simp) cp hcur x hx
+    · exact hrest cp htail x hx
+
+/-- Any event tagged `isCopy = false` in `allEvaluatedThreadsTagged` belongs to a CTA thread (`e.1.1 < S.ntid`). -/
+theorem tid_lt_ntid_of_isCopy_false (S : DlfSummary) (L : Launch 𝕜) (cid : Dim3) (M₀ : Mem 𝕜) (cuts : CutVal)
+    {e : SyncEv (S.numSyncThreads L cid M₀ cuts)} {tag : SyncActTag}
+    (hev : S.eventTag? L cid M₀ cuts e = some tag) (hcopy : tag.isCopy = false) :
+    e.1.1 < S.ntid := by
+  unfold eventTag? allEvaluatedThreadsTagged at hev
+  by_cases hdyn : S.dynamicCopyWg = true
+  · simp only [hdyn, ↓reduceIte] at hev
+    cases h1 : (S.allEvaluatedThreads L cid M₀ cuts)[e.1.1]? with
+    | none => simp [h1] at hev
+    | some xs =>
+      simp only [Array.getElem?_map, h1, Option.map_some, Option.bind_some] at hev
+      cases h2 : xs[e.2]? with
+      | none => simp [h2] at hev
+      | some p =>
+        simp only [List.getElem?_map, h2, Option.map_some, Option.some.injEq] at hev
+        subst hev; simp at hcopy
+  · have hdynF : S.dynamicCopyWg = false := Bool.eq_false_iff.mpr hdyn
+    simp only [hdynF, Bool.false_eq_true, ↓reduceIte] at hev
+    set perTid := (List.range S.ntid).map fun t =>
+      match S.groups.find? (fun g => g.threads.contains t) with
+      | none => ((([] : List (SyncActTag × SyncAct × ℤ)), ([] : List (Nat × Nat))), ([] : List (List (SyncActTag × SyncAct × ℤ))))
+      | some g =>
+        let (raw, copies) :=
+          if S.usesExtEval then
+            evalItemsTaggedExt S.carriedFolds S.hasIntReduce t (cutThreadEnv cuts L cid t) M₀ [] [] g.items
+          else if S.explicitWarpSync then
+            evalItemsTaggedOpt (some t) t (cutThreadEnv cuts L cid t) M₀ [] [] g.items
+          else
+            evalItemsTagged t (cutThreadEnv cuts L cid t) M₀ [] [] g.items
+        (numberRawActsTagged raw, copies)
+    set ctaActs := perTid.map (·.1.1)
+    set copyActs := perTid.flatMap (·.2)
+    have hctaLen : ctaActs.length = S.ntid := by simp [ctaActs, perTid]
+    by_contra hge
+    have hge' : ctaActs.length ≤ e.1.1 := by omega
+    have hget : (ctaActs ++ copyActs).toArray[e.1.1]? = copyActs[e.1.1 - ctaActs.length]? := by
+      simp [List.getElem?_append_right hge']
+    rw [hget] at hev
+    cases hcp : copyActs[e.1.1 - ctaActs.length]? with
+    | none => simp [hcp] at hev
+    | some cp =>
+      rw [hcp] at hev
+      simp only [Option.bind_some] at hev
+      cases hx : cp[e.2]? with
+      | none => simp [hx] at hev
+      | some x =>
+        rw [hx] at hev
+        simp only [Option.map_some, Option.some.injEq] at hev
+        have hcpMem : cp ∈ copyActs := List.mem_of_getElem? hcp
+        have hxMem : x ∈ cp := List.mem_of_getElem? hx
+        obtain ⟨elem, helem, hcpIn⟩ := List.mem_flatMap.mp hcpMem
+        obtain ⟨t, _, rfl⟩ := List.mem_map.mp helem
+        have htrue : x.1.isCopy = true := by
+          dsimp only at hcpIn
+          cases hg : S.groups.find? (fun g => g.threads.contains t) with
+          | none => rw [hg] at hcpIn; cases hcpIn
+          | some g =>
+            simp only [hg] at hcpIn
+            by_cases hext : S.usesExtEval = true
+            · simp only [hext, ↓reduceIte] at hcpIn
+              exact evalItemsTaggedExt_copies_isCopy S.carriedFolds S.hasIntReduce t
+                (cutThreadEnv cuts L cid t) M₀ [] [] g.items cp hcpIn x hxMem
+            · simp only [hext, ↓reduceIte] at hcpIn
+              by_cases hw : S.explicitWarpSync = true
+              · simp only [hw, ↓reduceIte] at hcpIn
+                exact evalItemsTaggedOpt_copies_isCopy (some t) t
+                  (cutThreadEnv cuts L cid t) M₀ [] [] g.items cp hcpIn x hxMem
+              · simp only [hw, ↓reduceIte] at hcpIn
+                exact evalItemsTagged_copies_isCopy t
+                  (cutThreadEnv cuts L cid t) M₀ [] [] g.items cp hcpIn x hxMem
+        rw [hev] at htrue
+        rw [hcopy] at htrue
+        cases htrue
+
+mutual
+def itemNoExplicitWaitRound (o : Nat) : SyncItemSummary → Bool
+  | .op _ _ _ op _ =>
+    match op with
+    | .barSyncAt id _ | .barSyncNum id _ => barObjId id != o
+    | .warpSyncNum _ _ => o % 5 != 4
+    | _ => true
+  | .loop _ _ _ _ _ _ body => itemsNoExplicitWaitRound o body
+
+/-- Check that `items` contains no explicit non-symmetric `.waitRound o` op (`barSyncAt`/`barSyncNum`
+for `barObjId id = o`, or `warpSyncNum` when `o % 5 = 4`). Auto-numbered `.barSync id` ops are
+allowed and produce consecutive rounds `0, 1, 2, ...` via `numberRawActs`, giving `SyncModel.RoundPrev`. -/
+def itemsNoExplicitWaitRound (o : Nat) : List SyncItemSummary → Bool
+  | [] => true
+  | item :: rest => itemNoExplicitWaitRound o item && itemsNoExplicitWaitRound o rest
+end
+
+private theorem lookup_filter_ne_nat (cnts : List (Nat × Nat)) {o o' : Nat} (hne : o ≠ o') :
+    (cnts.filter (·.1 != o')).lookup o = cnts.lookup o := by
+  induction cnts with
+  | nil => rfl
+  | cons hd tl ih =>
+    rcases hd with ⟨k, v⟩
+    simp only [List.filter_cons]
+    by_cases hk : k = o'
+    · subst hk
+      have hb : (k != k) = false := by simp
+      have hbo : (o == k) = false := beq_false_of_ne hne
+      simp [hb, List.lookup, hbo, ih]
+    · have hb : (k != o') = true := by simp [hk]
+      simp only [hb, ↓reduceIte, List.lookup]
+      by_cases hok : o == k
+      · simp [hok]
+      · simp [hok, ih]
+
+private theorem numberRawActs_foldl_roundPrev (o : Nat)
+    (raw : List (SyncAct × ℤ × Bool)) (acc : List (SyncAct × ℤ)) (cnts : List (Nat × Nat))
+    (hraw : ∀ x ∈ raw, x.2.2 = false → x.1 ≠ .waitRound o)
+    (h1 : ∀ i, i < acc.length → ∀ n, acc[i]? = some (.waitRound o, n) →
+      ∃ r < (cnts.lookup o).getD 0, n = (r : ℤ) ∧
+        (r = 0 ∨ ∃ i' < i, acc[i']? = some (.waitRound o, ((r - 1 : Nat) : ℤ))))
+    (h2 : ∀ r < (cnts.lookup o).getD 0, ∃ i < acc.length, acc[i]? = some (.waitRound o, (r : ℤ))) :
+    let res := raw.foldl (init := (acc, cnts)) fun (acc, cnts) (act, fixedNum, isSym) =>
+      if !isSym then (acc ++ [(act, fixedNum)], cnts)
+      else match act with
+        | .contrib o' a =>
+          let r := (cnts.lookup o').getD 0
+          let cnts' := (o', r + 1) :: cnts.filter (·.1 != o')
+          (acc ++ [(.contrib o' a, (r : ℤ)), (.waitRound o', (r : ℤ))], cnts')
+        | _ => (acc, cnts)
+    (∀ i, i < res.1.length → ∀ n, res.1[i]? = some (.waitRound o, n) →
+      ∃ r < (res.2.lookup o).getD 0, n = (r : ℤ) ∧
+        (r = 0 ∨ ∃ i' < i, res.1[i']? = some (.waitRound o, ((r - 1 : Nat) : ℤ)))) ∧
+    (∀ r < (res.2.lookup o).getD 0, ∃ i < res.1.length, res.1[i]? = some (.waitRound o, (r : ℤ))) := by
+  induction raw generalizing acc cnts with
+  | nil => exact ⟨h1, h2⟩
+  | cons hd tl ih =>
+    rcases hd with ⟨act, fixedNum, isSym⟩
+    have htl : ∀ x ∈ tl, x.2.2 = false → x.1 ≠ .waitRound o := fun x hx => hraw x (List.mem_cons_of_mem _ hx)
+    simp only [List.foldl_cons]
+    cases isSym with
+    | false =>
+      have hne : act ≠ .waitRound o := hraw (act, fixedNum, false) (List.mem_cons_self ..) rfl
+      simp only [Bool.not_false, ↓reduceIte]
+      apply ih (acc ++ [(act, fixedNum)]) cnts htl
+      · intro i hi n hget
+        rcases Nat.lt_or_ge i acc.length with hlt | hge
+        · rw [List.getElem?_append_left hlt] at hget
+          obtain ⟨r, hr, hn, hprev⟩ := h1 i hlt n hget
+          refine ⟨r, hr, hn, hprev.imp id ?_⟩
+          rintro ⟨i', hi', hget'⟩
+          exact ⟨i', hi', by rw [List.getElem?_append_left (Nat.lt_trans hi' hlt)]; exact hget'⟩
+        · rw [List.getElem?_append_right hge] at hget
+          have hi0 : i - acc.length = 0 := by simp at hi; omega
+          rw [hi0] at hget; simp at hget
+          exact absurd hget.1 hne
+      · intro r hr
+        obtain ⟨i, hi, hget⟩ := h2 r hr
+        exact ⟨i, by simp; omega, by rw [List.getElem?_append_left hi]; exact hget⟩
+    | true =>
+      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      cases act with
+      | waitParity _ _ => exact ih acc cnts htl h1 h2
+      | waitRound _ => exact ih acc cnts htl h1 h2
+      | contrib o' a =>
+        let R := (cnts.lookup o').getD 0
+        let cnts' := (o', R + 1) :: cnts.filter (·.1 != o')
+        let acc' := acc ++ [(.contrib o' a, (R : ℤ)), (.waitRound o', (R : ℤ))]
+        apply ih acc' cnts' htl
+        · intro i hi n hget
+          by_cases hoo : o = o'
+          · subst hoo
+            have hcnt' : (cnts'.lookup o).getD 0 = R + 1 := by simp [cnts', List.lookup]
+            rw [hcnt']
+            rcases Nat.lt_or_ge i acc.length with hlt | hge
+            · rw [List.getElem?_append_left hlt] at hget
+              obtain ⟨r, hr, hn, hprev⟩ := h1 i hlt n hget
+              refine ⟨r, by omega, hn, hprev.imp id ?_⟩
+              rintro ⟨i', hi', hget'⟩
+              exact ⟨i', hi', by rw [List.getElem?_append_left (Nat.lt_trans hi' hlt)]; exact hget'⟩
+            · rw [List.getElem?_append_right hge] at hget
+              have hlen : acc'.length = acc.length + 2 := by simp [acc']
+              have hcases : i - acc.length = 0 ∨ i - acc.length = 1 := by omega
+              rcases hcases with h0 | h1'
+              · rw [h0] at hget; simp at hget
+              · rw [h1'] at hget; simp at hget
+                refine ⟨R, by omega, hget.symm, ?_⟩
+                cases hR : R with
+                | zero => exact Or.inl rfl
+                | succ r' =>
+                  right
+                  have hr' : r' < (cnts.lookup o).getD 0 := by dsimp [R] at hR; omega
+                  obtain ⟨i', hi', hget'⟩ := h2 r' hr'
+                  exact ⟨i', by omega, by rw [List.getElem?_append_left hi']; simpa using hget'⟩
+          · have hcnt' : (cnts'.lookup o).getD 0 = (cnts.lookup o).getD 0 := by
+              have hbo : (o == o') = false := beq_false_of_ne hoo
+              simp [cnts', List.lookup, hbo, lookup_filter_ne_nat cnts hoo]
+            rw [hcnt']
+            rcases Nat.lt_or_ge i acc.length with hlt | hge
+            · rw [List.getElem?_append_left hlt] at hget
+              obtain ⟨r, hr, hn, hprev⟩ := h1 i hlt n hget
+              refine ⟨r, hr, hn, hprev.imp id ?_⟩
+              rintro ⟨i', hi', hget'⟩
+              exact ⟨i', hi', by rw [List.getElem?_append_left (Nat.lt_trans hi' hlt)]; exact hget'⟩
+            · rw [List.getElem?_append_right hge] at hget
+              have hlen : acc'.length = acc.length + 2 := by simp [acc']
+              have hcases : i - acc.length = 0 ∨ i - acc.length = 1 := by omega
+              rcases hcases with h0 | h1'
+              · rw [h0] at hget; simp at hget
+              · rw [h1'] at hget; simp at hget
+                exact absurd hget.1.symm hoo
+        · intro r hr
+          by_cases hoo : o = o'
+          · subst hoo
+            have hcnt' : (cnts'.lookup o).getD 0 = R + 1 := by simp [cnts', List.lookup]
+            rw [hcnt'] at hr
+            rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hr) with hlt | heq
+            · obtain ⟨i, hi, hget⟩ := h2 r hlt
+              exact ⟨i, by simp [acc']; omega, by rw [List.getElem?_append_left hi]; exact hget⟩
+            · subst heq
+              refine ⟨acc.length + 1, by simp [acc'], ?_⟩
+              rw [List.getElem?_append_right (by omega)]
+              simp
+          · have hcnt' : (cnts'.lookup o).getD 0 = (cnts.lookup o).getD 0 := by
+              have hbo : (o == o') = false := beq_false_of_ne hoo
+              simp [cnts', List.lookup, hbo, lookup_filter_ne_nat cnts hoo]
+            rw [hcnt'] at hr
+            obtain ⟨i, hi, hget⟩ := h2 r hr
+            exact ⟨i, by simp [acc']; omega, by rw [List.getElem?_append_left hi]; exact hget⟩
+
+private theorem foldl_eval_raw_copies_prop (ks : List Nat)
+    (step : Nat → List (SyncAct × ℤ × Bool) × List (List (SyncAct × ℤ)))
+    (P : SyncAct × ℤ × Bool → Prop) (Q : SyncAct × ℤ → Prop)
+    (hstep : ∀ k, (∀ x ∈ (step k).1, P x) ∧ (∀ cp ∈ (step k).2, ∀ y ∈ cp, Q y))
+    (aAcc : List (SyncAct × ℤ × Bool)) (cAcc : List (List (SyncAct × ℤ)))
+    (haAcc : ∀ x ∈ aAcc, P x) (hcAcc : ∀ cp ∈ cAcc, ∀ y ∈ cp, Q y) :
+    let res := ks.foldl (init := (aAcc, cAcc)) fun (a, c) k =>
+      let (bA, bC) := step k; (a ++ bA, c ++ bC)
+    (∀ x ∈ res.1, P x) ∧ (∀ cp ∈ res.2, ∀ y ∈ cp, Q y) := by
+  induction ks generalizing aAcc cAcc with
+  | nil => exact ⟨haAcc, hcAcc⟩
+  | cons k rest ih =>
+    simp only [List.foldl_cons]
+    apply ih
+    · intro x hx
+      rcases List.mem_append.mp hx with h1 | h2
+      · exact haAcc x h1
+      · exact (hstep k).1 x h2
+    · intro cp hcp y hy
+      rcases List.mem_append.mp hcp with h1 | h2
+      · exact hcAcc cp h1 y hy
+      · exact (hstep k).2 cp h2 y hy
+
+private theorem evalItems_noExplicitWaitRound (o : Nat) (env : Var → Option (Val 𝕜)) (M₀ : Mem 𝕜)
+    (iters : List (Nat × Nat)) (items : List SyncItemSummary)
+    (hno : itemsNoExplicitWaitRound o items = true) :
+    (∀ x ∈ (evalItems env M₀ iters items).1, x.2.2 = false → x.1 ≠ .waitRound o) ∧
+    (∀ cp ∈ (evalItems env M₀ iters items).2, ∀ y ∈ cp, y.1 ≠ .waitRound o) := by
+  match items with
+  | [] => simp [evalItems]
+  | item :: rest =>
+    cases item with
+    | op site place guard op numTerm =>
+      unfold itemsNoExplicitWaitRound itemNoExplicitWaitRound at hno
+      simp only [Bool.and_eq_true] at hno
+      have hrest := evalItems_noExplicitWaitRound o env M₀ iters rest hno.2
+      simp only [evalItems]
+      constructor
+      · intro x hx hf
+        rcases List.mem_append.mp hx with hcur | htail
+        · split at hcur
+          · cases hcur
+          · cases op with
+            | barSyncAt id _ | barSyncNum id _ =>
+              simp only [bne_iff_ne] at hno
+              simp at hcur
+              rcases hcur with rfl | rfl
+              · simp
+              · simp [hno.1]
+            | _ =>
+              simp at hcur
+              try rcases hcur with rfl
+              try simp
+              try (rcases hcur with rfl | rfl <;> simp)
+        · exact hrest.1 x htail hf
+      · intro cp hcp y hy
+        rcases List.mem_append.mp hcp with hcur | htail
+        · split at hcur
+          · cases hcur
+          · cases op <;> simp at hcur <;> rcases hcur with rfl <;> simp at hy <;> rcases hy with rfl | rfl <;> simp
+        · exact hrest.2 cp htail y hy
+    | loop depth site place guard trips _ body =>
+      simp only [itemsNoExplicitWaitRound, itemNoExplicitWaitRound, Bool.and_eq_true] at hno
+      have hrest := evalItems_noExplicitWaitRound o env M₀ iters rest hno.2
+      simp only [evalItems]
+      split
+      · simpa using hrest
+      · have hfold := foldl_eval_raw_copies_prop
+          (List.range ((evalInt (iterListEnv env iters) M₀ trips).getD 0).toNat)
+          (fun k => evalItems env M₀ ((depth, k) :: iters) body)
+          (fun x => x.2.2 = false → x.1 ≠ .waitRound o) (fun y => y.1 ≠ .waitRound o)
+          (fun k => evalItems_noExplicitWaitRound o env M₀ ((depth, k) :: iters) body hno.1)
+          [] [] (by simp) (by simp)
+        constructor
+        · intro x hx
+          rcases List.mem_append.mp hx with h1 | h2
+          · exact hfold.1 x h1
+          · exact hrest.1 x h2
+        · intro cp hcp y hy
+          rcases List.mem_append.mp hcp with h1 | h2
+          · exact hfold.2 cp h1 y hy
+          · exact hrest.2 cp h2 y hy
+
+private theorem evalItemsOpt_noExplicitWaitRound (o : Nat) (warpTid? : Option Nat)
+    (env : Var → Option (Val 𝕜)) (M₀ : Mem 𝕜)
+    (iters : List (Nat × Nat)) (items : List SyncItemSummary)
+    (hno : itemsNoExplicitWaitRound o items = true) :
+    (∀ x ∈ (evalItemsOpt warpTid? env M₀ iters items).1, x.2.2 = false → x.1 ≠ .waitRound o) ∧
+    (∀ cp ∈ (evalItemsOpt warpTid? env M₀ iters items).2, ∀ y ∈ cp, y.1 ≠ .waitRound o) := by
+  match items with
+  | [] => simp [evalItemsOpt]
+  | item :: rest =>
+    cases item with
+    | op site place guard op numTerm =>
+      unfold itemsNoExplicitWaitRound itemNoExplicitWaitRound at hno
+      simp only [Bool.and_eq_true] at hno
+      have hrest := evalItemsOpt_noExplicitWaitRound o warpTid? env M₀ iters rest hno.2
+      simp only [evalItemsOpt]
+      constructor
+      · intro x hx hf
+        rcases List.mem_append.mp hx with hcur | htail
+        · split at hcur
+          · cases hcur
+          · cases op with
+            | barSyncAt id _ | barSyncNum id _ =>
+              simp only [bne_iff_ne] at hno
+              simp at hcur
+              rcases hcur with rfl | rfl
+              · simp
+              · simp [hno.1]
+            | warpSyncNum objIdx _ =>
+              simp only [bne_iff_ne] at hno
+              cases warpTid? with
+              | none => simp at hcur
+              | some tid =>
+                simp at hcur
+                rcases hcur with rfl | rfl
+                · simp
+                · intro heq; injection heq with ho'
+                  have hmod : warpObjId (tid / 32) objIdx % 5 = 4 := by
+                    unfold warpObjId; omega
+                  rw [ho'] at hmod; exact hno.1 hmod
+            | _ =>
+              simp at hcur
+              try rcases hcur with rfl
+              try simp
+              try (rcases hcur with rfl | rfl <;> simp)
+        · exact hrest.1 x htail hf
+      · intro cp hcp y hy
+        rcases List.mem_append.mp hcp with hcur | htail
+        · split at hcur
+          · cases hcur
+          · cases op with
+            | warpSyncNum _ _ => cases warpTid? <;> simp at hcur
+            | _ => simp at hcur <;> rcases hcur with rfl <;> simp at hy <;> rcases hy with rfl | rfl <;> simp
+        · exact hrest.2 cp htail y hy
+    | loop depth site place guard trips _ body =>
+      simp only [itemsNoExplicitWaitRound, itemNoExplicitWaitRound, Bool.and_eq_true] at hno
+      have hrest := evalItemsOpt_noExplicitWaitRound o warpTid? env M₀ iters rest hno.2
+      simp only [evalItemsOpt]
+      split
+      · simpa using hrest
+      · have hfold := foldl_eval_raw_copies_prop
+          (List.range ((evalInt (iterListEnv env iters) M₀ trips).getD 0).toNat)
+          (fun k => evalItemsOpt warpTid? env M₀ ((depth, k) :: iters) body)
+          (fun x => x.2.2 = false → x.1 ≠ .waitRound o) (fun y => y.1 ≠ .waitRound o)
+          (fun k => evalItemsOpt_noExplicitWaitRound o warpTid? env M₀ ((depth, k) :: iters) body hno.1)
+          [] [] (by simp) (by simp)
+        constructor
+        · intro x hx
+          rcases List.mem_append.mp hx with h1 | h2
+          · exact hfold.1 x h1
+          · exact hrest.1 x h2
+        · intro cp hcp y hy
+          rcases List.mem_append.mp hcp with h1 | h2
+          · exact hfold.2 cp h1 y hy
+          · exact hrest.2 cp h2 y hy
+
+private theorem evalItemsExt_noExplicitWaitRound (o : Nat) (folds : List CarriedFoldSpec) (hasRed : Bool)
+    (env : Var → Option (Val 𝕜)) (M₀ : Mem 𝕜)
+    (iters : List (Nat × Nat)) (items : List SyncItemSummary)
+    (hno : itemsNoExplicitWaitRound o items = true) :
+    (∀ x ∈ (evalItemsExt folds hasRed env M₀ iters items).1, x.2.2 = false → x.1 ≠ .waitRound o) ∧
+    (∀ cp ∈ (evalItemsExt folds hasRed env M₀ iters items).2, ∀ y ∈ cp, y.1 ≠ .waitRound o) := by
+  match items with
+  | [] => simp [evalItemsExt]
+  | item :: rest =>
+    cases item with
+    | op site place guard op numTerm =>
+      unfold itemsNoExplicitWaitRound itemNoExplicitWaitRound at hno
+      simp only [Bool.and_eq_true] at hno
+      have hrest := evalItemsExt_noExplicitWaitRound o folds hasRed env M₀ iters rest hno.2
+      simp only [evalItemsExt]
+      constructor
+      · intro x hx hf
+        rcases List.mem_append.mp hx with hcur | htail
+        · split at hcur
+          · cases hcur
+          · cases op with
+            | barSyncAt id _ | barSyncNum id _ =>
+              simp only [bne_iff_ne] at hno
+              simp at hcur
+              rcases hcur with rfl | rfl
+              · simp
+              · simp [hno.1]
+            | _ =>
+              simp at hcur
+              try rcases hcur with rfl
+              try simp
+              try (rcases hcur with rfl | rfl <;> simp)
+        · exact hrest.1 x htail hf
+      · intro cp hcp y hy
+        rcases List.mem_append.mp hcp with hcur | htail
+        · split at hcur
+          · cases hcur
+          · cases op <;> simp at hcur <;> rcases hcur with rfl <;> simp at hy <;> rcases hy with rfl | rfl <;> simp
+        · exact hrest.2 cp htail y hy
+    | loop depth site place guard trips _ body =>
+      simp only [itemsNoExplicitWaitRound, itemNoExplicitWaitRound, Bool.and_eq_true] at hno
+      have hrest := evalItemsExt_noExplicitWaitRound o folds hasRed env M₀ iters rest hno.2
+      simp only [evalItemsExt]
+      split
+      · simpa using hrest
+      · have hfold := foldl_eval_raw_copies_prop
+          (List.range ((evalIntExt folds hasRed (iterListEnv env iters) M₀ trips).getD 0).toNat)
+          (fun k => evalItemsExt folds hasRed env M₀ ((depth, k) :: iters) body)
+          (fun x => x.2.2 = false → x.1 ≠ .waitRound o) (fun y => y.1 ≠ .waitRound o)
+          (fun k => evalItemsExt_noExplicitWaitRound o folds hasRed env M₀ ((depth, k) :: iters) body hno.1)
+          [] [] (by simp) (by simp)
+        constructor
+        · intro x hx
+          rcases List.mem_append.mp hx with h1 | h2
+          · exact hfold.1 x h1
+          · exact hrest.1 x h2
+        · intro cp hcp y hy
+          rcases List.mem_append.mp hcp with h1 | h2
+          · exact hfold.2 cp h1 y hy
+          · exact hrest.2 cp h2 y hy
+
+/-- Any auto-numbered `.barSync` object (`itemsNoExplicitWaitRound o = true` on every group,
+`S.dynamicCopyWg = false`) satisfies `SyncModel.RoundPrev` on every thread of `S.syncModel`. -/
+theorem roundPrev_of_noExplicitWaitRound (S : DlfSummary) (L : Launch 𝕜) (cid : Dim3) (M₀ : Mem 𝕜) (cuts : CutVal)
+    {o : Nat} (hdyn : S.dynamicCopyWg = false)
+    (hno : S.groups.all (fun g => itemsNoExplicitWaitRound o g.items) = true)
+    (t : Fin (S.numSyncThreads L cid M₀ cuts)) :
+    (S.syncModel L cid M₀ cuts).RoundPrev (S.syncPlan L cid M₀ cuts) o t := by
+  intro i hact
+  unfold syncModel SyncModel.act at hact
+  set arr := S.allEvaluatedThreads L cid M₀ cuts
+  have hgetAct : (arr[t.1]'t.2)[i]?.map (·.1) = some (.waitRound o) := by
+    simpa [List.getElem?_map] using hact
+  cases hx : (arr[t.1]'t.2)[i]? with
+  | none => simp [hx] at hgetAct
+  | some p =>
+    rw [hx] at hgetAct
+    simp only [Option.map_some, Option.some.injEq] at hgetAct
+    rcases p with ⟨act, n⟩
+    dsimp only at hgetAct
+    subst hgetAct
+    have hnum_i : (S.syncPlan L cid M₀ cuts).num (t, i) = n := by
+      simp [syncPlan, arr, hx]
+    rw [hnum_i]
+    set xs := arr[t.1]'t.2
+    have hxs_eq : arr[t.1]? = some xs := Array.getElem?_eq_getElem t.2
+    have hxs_arr : arr = (S.allEvaluatedThreads L cid M₀ cuts) := rfl
+    have hno_mem : ∀ g ∈ S.groups, itemsNoExplicitWaitRound o g.items = true := List.all_eq_true.mp hno
+    unfold allEvaluatedThreads evalCtaThread at hxs_arr
+    simp only [hdyn, Bool.false_eq_true, ↓reduceIte] at hxs_arr
+    rw [hxs_arr] at hxs_eq
+    set perTid := (List.range S.ntid).map fun tid =>
+      match S.groups.find? (fun g => g.threads.contains tid) with
+      | none => ((([] : List (SyncAct × ℤ)), ([] : List (Nat × Nat))), ([] : List (List (SyncAct × ℤ))))
+      | some g =>
+        let (raw, copies) :=
+          if S.usesExtEval then
+            evalItemsExt S.carriedFolds S.hasIntReduce (cutThreadEnv cuts L cid tid) M₀ [] g.items
+          else if S.explicitWarpSync then
+            evalItemsOpt (some tid) (cutThreadEnv cuts L cid tid) M₀ [] g.items
+          else
+            evalItems (cutThreadEnv cuts L cid tid) M₀ [] g.items
+        (numberRawActs raw, copies)
+    set ctaActs := perTid.map (·.1.1)
+    set copyActs := perTid.flatMap (·.2)
+    have hctaLen : ctaActs.length = S.ntid := by simp [ctaActs, perTid]
+    have hxs_eq' : (ctaActs ++ copyActs).toArray[t.1]? = some xs := hxs_eq
+    rcases Nat.lt_or_ge t.1 ctaActs.length with hlt | hge
+    · have hgetL : (ctaActs ++ copyActs).toArray[t.1]? = ctaActs[t.1]? := by
+        simp [List.getElem?_append_left hlt]
+      rw [hgetL] at hxs_eq'
+      have hti : t.1 < S.ntid := by omega
+      have hgetCta : ctaActs[t.1]? =
+          some (match S.groups.find? (fun g => g.threads.contains t.1) with
+            | none => []
+            | some g =>
+              let (raw, _) :=
+                if S.usesExtEval then
+                  evalItemsExt S.carriedFolds S.hasIntReduce (cutThreadEnv cuts L cid t.1) M₀ [] g.items
+                else if S.explicitWarpSync then
+                  evalItemsOpt (some t.1) (cutThreadEnv cuts L cid t.1) M₀ [] g.items
+                else
+                  evalItems (cutThreadEnv cuts L cid t.1) M₀ [] g.items
+              (numberRawActs raw).1) := by
+        simp only [ctaActs, perTid, List.getElem?_map, List.getElem?_range hti, Option.map_some]
+        cases S.groups.find? (fun g => g.threads.contains t.1) <;> rfl
+      rw [hgetCta, Option.some.injEq] at hxs_eq'
+      cases hg : S.groups.find? (fun g => g.threads.contains t.1) with
+      | none =>
+        rw [hg] at hxs_eq'
+        change xs[i]? = some (.waitRound o, n) at hx
+        rw [← hxs_eq'] at hx
+        simp at hx
+      | some g =>
+        rw [hg] at hxs_eq'
+        have hgMem : g ∈ S.groups := List.mem_of_find?_eq_some hg
+        have hgNo := hno_mem g hgMem
+        set raw := (if S.usesExtEval then
+            evalItemsExt S.carriedFolds S.hasIntReduce (cutThreadEnv cuts L cid t.1) M₀ [] g.items
+          else if S.explicitWarpSync then
+            evalItemsOpt (some t.1) (cutThreadEnv cuts L cid t.1) M₀ [] g.items
+          else
+            evalItems (cutThreadEnv cuts L cid t.1) M₀ [] g.items).1
+        have hraw : ∀ x ∈ raw, x.2.2 = false → x.1 ≠ .waitRound o := by
+          dsimp only [raw]
+          by_cases hext : S.usesExtEval = true
+          · simp only [hext, ↓reduceIte]
+            exact (evalItemsExt_noExplicitWaitRound o S.carriedFolds S.hasIntReduce
+              (cutThreadEnv cuts L cid t.1) M₀ [] g.items hgNo).1
+          · simp only [hext, ↓reduceIte]
+            by_cases hw : S.explicitWarpSync = true
+            · simp only [hw, ↓reduceIte]
+              exact (evalItemsOpt_noExplicitWaitRound o (some t.1)
+                (cutThreadEnv cuts L cid t.1) M₀ [] g.items hgNo).1
+            · simp only [hw, ↓reduceIte]
+              exact (evalItems_noExplicitWaitRound o
+                (cutThreadEnv cuts L cid t.1) M₀ [] g.items hgNo).1
+        have hinv := (numberRawActs_foldl_roundPrev o raw [] [] hraw (by simp) (by simp)).1
+        have hxs_num : xs = (numberRawActs raw).1 := hxs_eq'.symm
+        change xs[i]? = some (.waitRound o, n) at hx
+        rw [hxs_num] at hx
+        have hiLt : i < (numberRawActs raw).1.length := (List.getElem?_eq_some_iff.mp hx).1
+        obtain ⟨r, _, hn, hprev⟩ := hinv i hiLt n hx
+        rcases hprev with rfl | ⟨i', hi', hget'⟩
+        · exact Or.inl (by omega)
+        · right
+          have hget'' : (numberRawActs raw).1[i']? = some (.waitRound o, ((r - 1 : Nat) : ℤ)) := hget'
+          refine ⟨i', hi', ?_, ?_⟩
+          · unfold syncModel SyncModel.act
+            change (xs.map (·.1))[i']? = some (.waitRound o)
+            rw [hxs_num, List.getElem?_map, hget'']
+            rfl
+          · have hnum' : (S.syncPlan L cid M₀ cuts).num (t, i') = ((r - 1 : Nat) : ℤ) := by
+              change ((xs[i']?).map (·.2)).getD 0 = ((r - 1 : Nat) : ℤ)
+              rw [hxs_num, hget'']; rfl
+            rw [hnum']; omega
+    · have hgetR : (ctaActs ++ copyActs).toArray[t.1]? = copyActs[t.1 - ctaActs.length]? := by
+        simp [List.getElem?_append_right hge]
+      rw [hgetR] at hxs_eq'
+      have hcpMem : xs ∈ copyActs := List.mem_of_getElem? hxs_eq'
+      have hyMem : (.waitRound o, n) ∈ xs := List.mem_of_getElem? hx
+      obtain ⟨elem, helem, hcpIn⟩ := List.mem_flatMap.mp hcpMem
+      obtain ⟨tid, _, rfl⟩ := List.mem_map.mp helem
+      dsimp only at hcpIn
+      cases hg : S.groups.find? (fun g => g.threads.contains tid) with
+      | none => rw [hg] at hcpIn; cases hcpIn
+      | some g =>
+        simp only [hg] at hcpIn
+        have hgNo := hno_mem g (List.mem_of_find?_eq_some hg)
+        exfalso
+        by_cases hext : S.usesExtEval = true
+        · simp only [hext, ↓reduceIte] at hcpIn
+          exact (evalItemsExt_noExplicitWaitRound o S.carriedFolds S.hasIntReduce
+            (cutThreadEnv cuts L cid tid) M₀ [] g.items hgNo).2 _ hcpIn _ hyMem rfl
+        · simp only [hext, ↓reduceIte] at hcpIn
+          by_cases hw : S.explicitWarpSync = true
+          · simp only [hw, ↓reduceIte] at hcpIn
+            exact (evalItemsOpt_noExplicitWaitRound o (some tid)
+              (cutThreadEnv cuts L cid tid) M₀ [] g.items hgNo).2 _ hcpIn _ hyMem rfl
+          · simp only [hw, ↓reduceIte] at hcpIn
+            exact (evalItems_noExplicitWaitRound o
+              (cutThreadEnv cuts L cid tid) M₀ [] g.items hgNo).2 _ hcpIn _ hyMem rfl
+
+/-- Single-hop restricted `SyncModel.BeforeWhen` from a releasing contributor event `c` to a CTA wait
+event `w` on the same synchronization object `o` with `num c ≤ num w`. -/
+theorem beforeWhen_of_tagged_events {S : DlfSummary} {L : Launch 𝕜} {cid : Dim3} {M₀ : Mem 𝕜} {cuts : CutVal}
+    {c w : SyncEv (S.numSyncThreads L cid M₀ cuts)} {o amt : Nat} {tag₁ tag₂ : SyncActTag} {act₂ : SyncAct}
+    (hev₁ : S.eventTag? L cid M₀ cuts c = some tag₁)
+    (hrel₁ : tag₁.releasing = true)
+    (hact₁ : (S.syncModel L cid M₀ cuts).act c.1 c.2 = some (.contrib o amt))
+    (hev₂ : S.eventTag? L cid M₀ cuts w = some tag₂)
+    (hcopy₂ : tag₂.isCopy = false)
+    (hact₂ : (S.syncModel L cid M₀ cuts).act w.1 w.2 = some act₂)
+    (hwait₂ : (∃ p, act₂ = .waitParity o p) ∨ act₂ = .waitRound o)
+    (hle : (S.syncPlan L cid M₀ cuts).num c ≤ (S.syncPlan L cid M₀ cuts).num w)
+    (hE : (S.syncModel L cid M₀ cuts).Exact (S.syncPlan L cid M₀ cuts))
+    (hStep : (S.syncPlan L cid M₀ cuts).num c = (S.syncPlan L cid M₀ cuts).num w ∨
+      ((∃ p, act₂ = .waitParity o p) ∧ (S.syncModel L cid M₀ cuts).WellNumbered (S.syncPlan L cid M₀ cuts)) ∨
+      (act₂ = .waitRound o ∧ (S.syncModel L cid M₀ cuts).RoundPrev (S.syncPlan L cid M₀ cuts) o w.1)) :
+    (S.syncModel L cid M₀ cuts).BeforeWhen (S.syncPlan L cid M₀ cuts)
+      (S.memPhaseAllow L cid M₀ cuts) c w := by
+  have hc : (S.syncModel L cid M₀ cuts).contribObj? c = some o := by
+    simp [SyncModel.contribObj?, SyncModel.actAt, hact₁]
+  have hw : (S.syncModel L cid M₀ cuts).waitObj? w = some o := by
+    rcases hwait₂ with ⟨p, rfl⟩ | rfl <;> simp [SyncModel.waitObj?, SyncModel.actAt, hact₂]
+  have hw_cta : w.1.1 < S.ntid := S.tid_lt_ntid_of_isCopy_false L cid M₀ cuts hev₂ hcopy₂
+  have hallow : ∀ i', S.memPhaseAllow L cid M₀ cuts c (w.1, i') := fun _ =>
+    ⟨fun _ => hw_cta, fun tag htag => by rw [hev₁] at htag; injection htag with h; subst h; exact hrel₁⟩
+  rcases hStep with heq | ⟨⟨p, rfl⟩, hW⟩ | ⟨rfl, hR⟩
+  · exact SyncModel.BeforeWhen.of_contrib_eq_wait hc hw heq (hallow w.2)
+  · exact SyncModel.BeforeWhen.of_contrib_le_waitParity hE hW hc hact₂ hle hallow
+  · exact SyncModel.BeforeWhen.of_contrib_le_waitRound hE hR hc hact₂ hle hallow
+
 end EvalTagged
 end DlfSummary
 
@@ -1506,21 +2254,55 @@ namespace DrfSummary
 section TrackedDrf
 variable {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] [Spec.Transcendental 𝕜]
 
-/-- Direct `SyncModel.Before` happens-before relation between two dynamic shared-memory access
-occurrences `(a₁, t₁, iters₁)` and `(a₂, t₂, iters₂)` in `S.sync.syncModel` / `S.sync.syncPlan`. -/
+/-- Active dynamic occurrence of `f : ProxyFenceSummary` (`fence.proxy.async`) on thread `t` at `iters`. -/
+def ActiveProxyFence (S : DrfSummary) (L : Launch 𝕜) (cid : Dim3) (M₀ : Mem 𝕜) (cuts : CutVal)
+    (f : ProxyFenceSummary) (t : Nat) (iters : List (Nat × Nat)) : Prop :=
+  t < S.ntid ∧
+  ValidIters (cutThreadEnv cuts L cid t) M₀ f.iters iters ∧
+  HoldsIn (iterListEnv (cutThreadEnv cuts L cid t) iters) M₀ f.guard
+
+/-- An active `fence.proxy.async` on thread `t₁` occurs in program order strictly between generic
+access `(a₁, t₁, iters₁)` and async access `(a₂, t₁, iters₂)` (PTX ISA §8.9.5). -/
+def HasProxyFenceBetween (S : DrfSummary) (L : Launch 𝕜) (cid : Dim3) (M₀ : Mem 𝕜) (cuts : CutVal)
+    (a₁ : SharedAccessSummary) (t₁ : Nat) (iters₁ : List (Nat × Nat))
+    (a₂ : SharedAccessSummary) (iters₂ : List (Nat × Nat)) : Prop :=
+  ∃ f ∈ S.proxyFences, ∃ itF : List (Nat × Nat),
+    f.group = a₁.group ∧
+    S.ActiveProxyFence L cid M₀ cuts f t₁ itF ∧
+    ProgramOrderLt a₁.syncPath a₁.syncOrder iters₁ f.syncPath f.syncOrder itF ∧
+    ProgramOrderLt f.syncPath f.syncOrder itF a₂.syncPath a₂.syncOrder iters₂
+
+/-- An active `fence.proxy.async` on thread `t₁` occurs in program order after generic access
+`(a₁, t₁, iters₁)` and at or before CTA release event `c` on thread `t₁` (PTX ISA §8.9.5). -/
+def HasProxyFenceBeforeEv (S : DrfSummary) (L : Launch 𝕜) (cid : Dim3) (M₀ : Mem 𝕜) (cuts : CutVal)
+    (a₁ : SharedAccessSummary) (t₁ : Nat) (iters₁ : List (Nat × Nat))
+    (c : SyncEv (S.sync.numSyncThreads L cid M₀ cuts)) : Prop :=
+  ∃ tag_c, S.sync.eventTag? L cid M₀ cuts c = some tag_c ∧
+    tag_c.issuerTid = t₁ ∧ tag_c.isCopy = false ∧
+    ∃ f ∈ S.proxyFences, ∃ itF : List (Nat × Nat),
+      f.group = a₁.group ∧
+      S.ActiveProxyFence L cid M₀ cuts f t₁ itF ∧
+      ProgramOrderLt a₁.syncPath a₁.syncOrder iters₁ f.syncPath f.syncOrder itF ∧
+      ProgramPosLe f.syncPath itF tag_c.path tag_c.iters
+
+/-- Direct restricted `SyncModel.BeforeWhen` happens-before relation between two dynamic shared-memory
+access occurrences `(a₁, t₁, iters₁)` and `(a₂, t₂, iters₂)` in `S.sync.syncModel` / `S.sync.syncPlan`,
+enforcing PTX ISA §8.9.1.1 (non-cumulative async edges) and §8.9.5 (generic-to-async proxy fence). -/
 def SyncBefore (S : DrfSummary) (L : Launch 𝕜) (cid : Dim3) (M₀ : Mem 𝕜) (cuts : CutVal)
     (a₁ : SharedAccessSummary) (t₁ : Nat) (iters₁ : List (Nat × Nat))
     (a₂ : SharedAccessSummary) (t₂ : Nat) (iters₂ : List (Nat × Nat)) : Prop :=
   let M := S.sync.syncModel L cid M₀ cuts
   let P := S.sync.syncPlan L cid M₀ cuts
   (a₁.engine = false ∧ a₁.group = a₂.group ∧ t₁ = t₂ ∧
-    ProgramOrderLt a₁.syncPath a₁.syncOrder iters₁ a₂.syncPath a₂.syncOrder iters₂) ∨
+    ProgramOrderLt a₁.syncPath a₁.syncOrder iters₁ a₂.syncPath a₂.syncOrder iters₂ ∧
+    (a₁.async = false → a₂.async = true → S.HasProxyFenceBetween L cid M₀ cuts a₁ t₁ iters₁ a₂ iters₂)) ∨
   (∃ c w : SyncEv (S.sync.numSyncThreads L cid M₀ cuts),
     S.sync.EvAtOrAfterDone L cid M₀ cuts a₁ t₁ iters₁ c ∧
     S.sync.EvAtOrBeforeStart L cid M₀ cuts a₂ t₂ iters₂ w ∧
-    M.Before P c w)
+    M.BeforeWhen P (S.sync.memPhaseAllow L cid M₀ cuts) c w ∧
+    (a₁.async = false → a₂.async = true → S.HasProxyFenceBeforeEv L cid M₀ cuts a₁ t₁ iters₁ c))
 
-/-- Symmetric `SyncModel.Before` happens-before ordering between two dynamic shared-memory accesses. -/
+/-- Symmetric `SyncModel.BeforeWhen` happens-before ordering between two dynamic shared-memory accesses. -/
 def SyncHbOrdered (S : DrfSummary) (L : Launch 𝕜) (cid : Dim3) (M₀ : Mem 𝕜) (cuts : CutVal)
     (a₁ : SharedAccessSummary) (t₁ : Nat) (iters₁ : List (Nat × Nat))
     (a₂ : SharedAccessSummary) (t₂ : Nat) (iters₂ : List (Nat × Nat)) : Prop :=
@@ -1535,23 +2317,26 @@ theorem SyncHbOrdered.symm {S : DrfSummary} {L : Launch 𝕜} {cid : Dim3} {M₀
   Or.symm h
 
 /-- Same-thread program order from a synchronous access (`a₁.engine = false`) to any later
-access issued by the same thread directly yields `SyncBefore`. -/
+access issued by the same thread directly yields `SyncBefore` (with proxy-fence check when
+crossing generic→async). -/
 theorem syncBefore_of_progOrder {S : DrfSummary} {L : Launch 𝕜} {cid : Dim3} {M₀ : Mem 𝕜} {cuts : CutVal}
     {a₁ a₂ : SharedAccessSummary} {t₁ t₂ : Nat} {iters₁ iters₂ : List (Nat × Nat)}
     (he₁ : a₁.engine = false)
     (hg : a₁.group = a₂.group) (ht : t₁ = t₂)
-    (hpo : ProgramOrderLt a₁.syncPath a₁.syncOrder iters₁ a₂.syncPath a₂.syncOrder iters₂) :
+    (hpo : ProgramOrderLt a₁.syncPath a₁.syncOrder iters₁ a₂.syncPath a₂.syncOrder iters₂)
+    (hfence : a₁.async = false → a₂.async = true → S.HasProxyFenceBetween L cid M₀ cuts a₁ t₁ iters₁ a₂ iters₂) :
     S.SyncBefore L cid M₀ cuts a₁ t₁ iters₁ a₂ t₂ iters₂ :=
-  Or.inl ⟨he₁, hg, ht, hpo⟩
+  Or.inl ⟨he₁, hg, ht, hpo, hfence⟩
 
-/-- One-hop `SyncModel.Before` witness directly from tagged evaluated threads (`contrib` → `wait` on `o` at `n₁ ≤ n₂`
-with `NoEarlyArrivalAt`). -/
+/-- One-hop restricted `SyncModel.BeforeWhen` witness directly from tagged evaluated threads
+(`contrib` → `wait` on `o` at `n₁ ≤ n₂` via `Exact` plus equal-round, `WellNumbered`, or `RoundPrev`). -/
 theorem syncBefore_of_tagged_one_hop {S : DrfSummary} {L : Launch 𝕜} {cid : Dim3} {M₀ : Mem 𝕜} {cuts : CutVal}
     {a₁ a₂ : SharedAccessSummary} {t₁ t₂ : Nat} {iters₁ iters₂ : List (Nat × Nat)}
     {tid₁ idx₁ tid₂ idx₂ o a : Nat} {n₁ n₂ : ℤ}
     {xs₁ xs₂ : List (SyncActTag × SyncAct × ℤ)} {tag₁ tag₂ : SyncActTag} {act₂ : SyncAct}
     (ht₁ : (S.sync.allEvaluatedThreadsTagged L cid M₀ cuts)[tid₁]? = some xs₁)
     (hi₁ : xs₁[idx₁]? = some (tag₁, .contrib o a, n₁))
+    (hrel₁ : tag₁.releasing = true)
     (htag₁ : tag₁.issuerTid = t₁ ∧
       if a₁.engine then (tag₁.isCopy = true ∧ tag₁.path = a₁.syncPath ∧ tag₁.iters = iters₁)
       else (tag₁.isCopy = false ∧ ProgramPosLe a₁.syncPath iters₁ tag₁.path tag₁.iters))
@@ -1561,8 +2346,14 @@ theorem syncBefore_of_tagged_one_hop {S : DrfSummary} {L : Launch 𝕜} {cid : D
     (htag₂ : tag₂.issuerTid = t₂ ∧ tag₂.isCopy = false ∧ ProgramPosLt tag₂.path tag₂.iters a₂.syncPath iters₂)
     (hle : n₁ ≤ n₂)
     (hE : (S.sync.syncModel L cid M₀ cuts).Exact (S.sync.syncPlan L cid M₀ cuts))
-    (hN : (S.sync.syncModel L cid M₀ cuts).Enough (S.sync.syncPlan L cid M₀ cuts))
-    (hG1 : (S.sync.syncModel L cid M₀ cuts).NoEarlyArrival (S.sync.syncPlan L cid M₀ cuts)) :
+    (hStep : n₁ = n₂ ∨
+      ((∃ p, act₂ = .waitParity o p) ∧ (S.sync.syncModel L cid M₀ cuts).WellNumbered (S.sync.syncPlan L cid M₀ cuts)) ∨
+      (act₂ = .waitRound o ∧ ∀ (htLt₂ : tid₂ < S.sync.numSyncThreads L cid M₀ cuts),
+        (S.sync.syncModel L cid M₀ cuts).RoundPrev (S.sync.syncPlan L cid M₀ cuts) o ⟨tid₂, htLt₂⟩))
+    (hfence : a₁.async = false → a₂.async = true →
+      ∀ (htLt₁ : tid₁ < S.sync.numSyncThreads L cid M₀ cuts),
+        S.sync.eventTag? L cid M₀ cuts (⟨tid₁, htLt₁⟩, idx₁) = some tag₁ →
+        S.HasProxyFenceBeforeEv L cid M₀ cuts a₁ t₁ iters₁ (⟨tid₁, htLt₁⟩, idx₁)) :
     S.SyncBefore L cid M₀ cuts a₁ t₁ iters₁ a₂ t₂ iters₂ := by
   obtain ⟨htLt₁, hev₁, hact₁, hnum₁⟩ := S.sync.eventTag?_act_num L cid M₀ cuts ht₁ hi₁
   obtain ⟨htLt₂, hev₂, hact₂, hnum₂⟩ := S.sync.eventTag?_act_num L cid M₀ cuts ht₂ hi₂
@@ -1572,20 +2363,67 @@ theorem syncBefore_of_tagged_one_hop {S : DrfSummary} {L : Launch 𝕜} {cid : D
   have hdone₁ : S.sync.EvAtOrAfterDone L cid M₀ cuts a₁ t₁ iters₁ c := by
     refine Or.inl ⟨tag₁, hev₁, htag₁.1, ?_⟩
     cases he : a₁.engine <;> simp only [he] at htag₁ ⊢
-    · exact htag₁.2
+    · exact ⟨htag₁.2.1, hrel₁, htag₁.2.2⟩
     · exact Or.inl htag₁.2
-  refine ⟨c, w, hdone₁, ⟨tag₂, hev₂, htag₂⟩, ?_⟩
-  have hc : (S.sync.syncModel L cid M₀ cuts).contribObj? c = some o := by
-    simp [SyncModel.contribObj?, SyncModel.actAt, c, hact₁]
-  have hw : (S.sync.syncModel L cid M₀ cuts).waitObj? w = some o := by
-    rcases hwait₂ with ⟨p, rfl⟩ | rfl
-    · simp [SyncModel.waitObj?, SyncModel.actAt, w, hact₂]
-    · simp [SyncModel.waitObj?, SyncModel.actAt, w, hact₂]
   have hle' : (S.sync.syncPlan L cid M₀ cuts).num c ≤ (S.sync.syncPlan L cid M₀ cuts).num w := by
     simpa [c, w, hnum₁, hnum₂] using hle
-  exact SyncModel.Before.of_one_hop hE hN hG1 (Or.inl rfl) hc hw hle' (Or.inl rfl)
+  have hStep' : (S.sync.syncPlan L cid M₀ cuts).num c = (S.sync.syncPlan L cid M₀ cuts).num w ∨
+      ((∃ p, act₂ = .waitParity o p) ∧ (S.sync.syncModel L cid M₀ cuts).WellNumbered (S.sync.syncPlan L cid M₀ cuts)) ∨
+      (act₂ = .waitRound o ∧ (S.sync.syncModel L cid M₀ cuts).RoundPrev (S.sync.syncPlan L cid M₀ cuts) o w.1) := by
+    rcases hStep with heq | hwp | ⟨hwr, hR⟩
+    · exact Or.inl (by simpa [c, w, hnum₁, hnum₂] using heq)
+    · exact Or.inr (Or.inl hwp)
+    · exact Or.inr (Or.inr ⟨hwr, hR htLt₂⟩)
+  exact ⟨c, w, hdone₁, ⟨tag₂, hev₂, htag₂⟩,
+    DlfSummary.beforeWhen_of_tagged_events hev₁ hrel₁ hact₁ hev₂ htag₂.2.1 hact₂ hwait₂ hle' hE hStep',
+    fun ha₁ ha₂ => hfence ha₁ ha₂ htLt₁ hev₁⟩
 
-/-- Two-hop `SyncModel.Before` witness directly from tagged evaluated threads
+/-- General one-hop restricted `SyncModel.BeforeWhen` witness from tagged evaluated threads with an
+explicit `EvAtOrAfterDone` proof (supporting non-copy engine `donePath` completion as well as copy ops). -/
+theorem syncBefore_of_tagged_one_hop_done {S : DrfSummary} {L : Launch 𝕜} {cid : Dim3} {M₀ : Mem 𝕜} {cuts : CutVal}
+    {a₁ a₂ : SharedAccessSummary} {t₁ t₂ : Nat} {iters₁ iters₂ : List (Nat × Nat)}
+    {tid₁ idx₁ tid₂ idx₂ o a : Nat} {n₁ n₂ : ℤ}
+    {xs₁ xs₂ : List (SyncActTag × SyncAct × ℤ)} {tag₁ tag₂ : SyncActTag} {act₂ : SyncAct}
+    (ht₁ : (S.sync.allEvaluatedThreadsTagged L cid M₀ cuts)[tid₁]? = some xs₁)
+    (hi₁ : xs₁[idx₁]? = some (tag₁, .contrib o a, n₁))
+    (hrel₁ : tag₁.releasing = true)
+    (hdone₁ : ∀ (htLt₁ : tid₁ < S.sync.numSyncThreads L cid M₀ cuts),
+      S.sync.eventTag? L cid M₀ cuts (⟨tid₁, htLt₁⟩, idx₁) = some tag₁ →
+      S.sync.EvAtOrAfterDone L cid M₀ cuts a₁ t₁ iters₁ (⟨tid₁, htLt₁⟩, idx₁))
+    (ht₂ : (S.sync.allEvaluatedThreadsTagged L cid M₀ cuts)[tid₂]? = some xs₂)
+    (hi₂ : xs₂[idx₂]? = some (tag₂, act₂, n₂))
+    (hwait₂ : (∃ p, act₂ = .waitParity o p) ∨ act₂ = .waitRound o)
+    (htag₂ : tag₂.issuerTid = t₂ ∧ tag₂.isCopy = false ∧ ProgramPosLt tag₂.path tag₂.iters a₂.syncPath iters₂)
+    (hle : n₁ ≤ n₂)
+    (hE : (S.sync.syncModel L cid M₀ cuts).Exact (S.sync.syncPlan L cid M₀ cuts))
+    (hStep : n₁ = n₂ ∨
+      ((∃ p, act₂ = .waitParity o p) ∧ (S.sync.syncModel L cid M₀ cuts).WellNumbered (S.sync.syncPlan L cid M₀ cuts)) ∨
+      (act₂ = .waitRound o ∧ ∀ (htLt₂ : tid₂ < S.sync.numSyncThreads L cid M₀ cuts),
+        (S.sync.syncModel L cid M₀ cuts).RoundPrev (S.sync.syncPlan L cid M₀ cuts) o ⟨tid₂, htLt₂⟩))
+    (hfence : a₁.async = false → a₂.async = true →
+      ∀ (htLt₁ : tid₁ < S.sync.numSyncThreads L cid M₀ cuts),
+        S.sync.eventTag? L cid M₀ cuts (⟨tid₁, htLt₁⟩, idx₁) = some tag₁ →
+        S.HasProxyFenceBeforeEv L cid M₀ cuts a₁ t₁ iters₁ (⟨tid₁, htLt₁⟩, idx₁)) :
+    S.SyncBefore L cid M₀ cuts a₁ t₁ iters₁ a₂ t₂ iters₂ := by
+  obtain ⟨htLt₁, hev₁, hact₁, hnum₁⟩ := S.sync.eventTag?_act_num L cid M₀ cuts ht₁ hi₁
+  obtain ⟨htLt₂, hev₂, hact₂, hnum₂⟩ := S.sync.eventTag?_act_num L cid M₀ cuts ht₂ hi₂
+  let c : SyncEv (S.sync.numSyncThreads L cid M₀ cuts) := (⟨tid₁, htLt₁⟩, idx₁)
+  let w : SyncEv (S.sync.numSyncThreads L cid M₀ cuts) := (⟨tid₂, htLt₂⟩, idx₂)
+  right
+  have hle' : (S.sync.syncPlan L cid M₀ cuts).num c ≤ (S.sync.syncPlan L cid M₀ cuts).num w := by
+    simpa [c, w, hnum₁, hnum₂] using hle
+  have hStep' : (S.sync.syncPlan L cid M₀ cuts).num c = (S.sync.syncPlan L cid M₀ cuts).num w ∨
+      ((∃ p, act₂ = .waitParity o p) ∧ (S.sync.syncModel L cid M₀ cuts).WellNumbered (S.sync.syncPlan L cid M₀ cuts)) ∨
+      (act₂ = .waitRound o ∧ (S.sync.syncModel L cid M₀ cuts).RoundPrev (S.sync.syncPlan L cid M₀ cuts) o w.1) := by
+    rcases hStep with heq | hwp | ⟨hwr, hR⟩
+    · exact Or.inl (by simpa [c, w, hnum₁, hnum₂] using heq)
+    · exact Or.inr (Or.inl hwp)
+    · exact Or.inr (Or.inr ⟨hwr, hR htLt₂⟩)
+  exact ⟨c, w, hdone₁ htLt₁ hev₁, ⟨tag₂, hev₂, htag₂⟩,
+    DlfSummary.beforeWhen_of_tagged_events hev₁ hrel₁ hact₁ hev₂ htag₂.2.1 hact₂ hwait₂ hle' hE hStep',
+    fun ha₁ ha₂ => hfence ha₁ ha₂ htLt₁ hev₁⟩
+
+/-- Two-hop restricted `SyncModel.BeforeWhen` witness directly from tagged evaluated threads
 (`c₁ --o₁--> w₁ ≤_prog c₂ --o₂--> w₂`). -/
 theorem syncBefore_of_tagged_two_hops {S : DrfSummary} {L : Launch 𝕜} {cid : Dim3} {M₀ : Mem 𝕜} {cuts : CutVal}
     {a₁ a₂ : SharedAccessSummary} {t₁ t₂ : Nat} {iters₁ iters₂ : List (Nat × Nat)}
@@ -1593,13 +2431,16 @@ theorem syncBefore_of_tagged_two_hops {S : DrfSummary} {L : Launch 𝕜} {cid : 
     {xs₁ xsM xs₂ : List (SyncActTag × SyncAct × ℤ)} {tag₁ tagM₁ tagM₂ tag₂ : SyncActTag} {actM₁ act₂ : SyncAct}
     (ht₁ : (S.sync.allEvaluatedThreadsTagged L cid M₀ cuts)[tid₁]? = some xs₁)
     (hi₁ : xs₁[idx₁]? = some (tag₁, .contrib o₁ amt₁, n₁))
+    (hrel₁ : tag₁.releasing = true)
     (htag₁ : tag₁.issuerTid = t₁ ∧
       if a₁.engine then (tag₁.isCopy = true ∧ tag₁.path = a₁.syncPath ∧ tag₁.iters = iters₁)
       else (tag₁.isCopy = false ∧ ProgramPosLe a₁.syncPath iters₁ tag₁.path tag₁.iters))
     (htM : (S.sync.allEvaluatedThreadsTagged L cid M₀ cuts)[tidM]? = some xsM)
     (hiM₁ : xsM[idxM₁]? = some (tagM₁, actM₁, nM₁))
+    (hcopyM₁ : tagM₁.isCopy = false)
     (hwaitM : (∃ p, actM₁ = .waitParity o₁ p) ∨ actM₁ = .waitRound o₁)
     (hiM₂ : xsM[idxM₂]? = some (tagM₂, .contrib o₂ amt₂, nM₂))
+    (hrelM₂ : tagM₂.releasing = true)
     (hmidLe : idxM₁ ≤ idxM₂)
     (ht₂ : (S.sync.allEvaluatedThreadsTagged L cid M₀ cuts)[tid₂]? = some xs₂)
     (hi₂ : xs₂[idx₂]? = some (tag₂, act₂, n₂))
@@ -1607,12 +2448,22 @@ theorem syncBefore_of_tagged_two_hops {S : DrfSummary} {L : Launch 𝕜} {cid : 
     (htag₂ : tag₂.issuerTid = t₂ ∧ tag₂.isCopy = false ∧ ProgramPosLt tag₂.path tag₂.iters a₂.syncPath iters₂)
     (hle₁ : n₁ ≤ nM₁) (hle₂ : nM₂ ≤ n₂)
     (hE : (S.sync.syncModel L cid M₀ cuts).Exact (S.sync.syncPlan L cid M₀ cuts))
-    (hN : (S.sync.syncModel L cid M₀ cuts).Enough (S.sync.syncPlan L cid M₀ cuts))
-    (hG1 : (S.sync.syncModel L cid M₀ cuts).NoEarlyArrival (S.sync.syncPlan L cid M₀ cuts)) :
+    (hStep₁ : n₁ = nM₁ ∨
+      ((∃ p, actM₁ = .waitParity o₁ p) ∧ (S.sync.syncModel L cid M₀ cuts).WellNumbered (S.sync.syncPlan L cid M₀ cuts)) ∨
+      (actM₁ = .waitRound o₁ ∧ ∀ (htLtM : tidM < S.sync.numSyncThreads L cid M₀ cuts),
+        (S.sync.syncModel L cid M₀ cuts).RoundPrev (S.sync.syncPlan L cid M₀ cuts) o₁ ⟨tidM, htLtM⟩))
+    (hStep₂ : nM₂ = n₂ ∨
+      ((∃ p, act₂ = .waitParity o₂ p) ∧ (S.sync.syncModel L cid M₀ cuts).WellNumbered (S.sync.syncPlan L cid M₀ cuts)) ∨
+      (act₂ = .waitRound o₂ ∧ ∀ (htLt₂ : tid₂ < S.sync.numSyncThreads L cid M₀ cuts),
+        (S.sync.syncModel L cid M₀ cuts).RoundPrev (S.sync.syncPlan L cid M₀ cuts) o₂ ⟨tid₂, htLt₂⟩))
+    (hfence : a₁.async = false → a₂.async = true →
+      ∀ (htLt₁ : tid₁ < S.sync.numSyncThreads L cid M₀ cuts),
+        S.sync.eventTag? L cid M₀ cuts (⟨tid₁, htLt₁⟩, idx₁) = some tag₁ →
+        S.HasProxyFenceBeforeEv L cid M₀ cuts a₁ t₁ iters₁ (⟨tid₁, htLt₁⟩, idx₁)) :
     S.SyncBefore L cid M₀ cuts a₁ t₁ iters₁ a₂ t₂ iters₂ := by
   obtain ⟨htLt₁, hev₁, hact₁, hnum₁⟩ := S.sync.eventTag?_act_num L cid M₀ cuts ht₁ hi₁
-  obtain ⟨htLtM, _, hactM₁, hnumM₁⟩ := S.sync.eventTag?_act_num L cid M₀ cuts htM hiM₁
-  obtain ⟨_, _, hactM₂, hnumM₂⟩ := S.sync.eventTag?_act_num L cid M₀ cuts htM hiM₂
+  obtain ⟨htLtM, hevM₁, hactM₁, hnumM₁⟩ := S.sync.eventTag?_act_num L cid M₀ cuts htM hiM₁
+  obtain ⟨_, hevM₂, hactM₂, hnumM₂⟩ := S.sync.eventTag?_act_num L cid M₀ cuts htM hiM₂
   obtain ⟨htLt₂, hev₂, hact₂, hnum₂⟩ := S.sync.eventTag?_act_num L cid M₀ cuts ht₂ hi₂
   let c₁ : SyncEv (S.sync.numSyncThreads L cid M₀ cuts) := (⟨tid₁, htLt₁⟩, idx₁)
   let w₁ : SyncEv (S.sync.numSyncThreads L cid M₀ cuts) := (⟨tidM, htLtM⟩, idxM₁)
@@ -1622,32 +2473,33 @@ theorem syncBefore_of_tagged_two_hops {S : DrfSummary} {L : Launch 𝕜} {cid : 
   have hdone₁ : S.sync.EvAtOrAfterDone L cid M₀ cuts a₁ t₁ iters₁ c₁ := by
     refine Or.inl ⟨tag₁, hev₁, htag₁.1, ?_⟩
     cases he : a₁.engine <;> simp only [he] at htag₁ ⊢
-    · exact htag₁.2
+    · exact ⟨htag₁.2.1, hrel₁, htag₁.2.2⟩
     · exact Or.inl htag₁.2
-  refine ⟨c₁, w₂, hdone₁, ⟨tag₂, hev₂, htag₂⟩, ?_⟩
-  have hc₁ : (S.sync.syncModel L cid M₀ cuts).contribObj? c₁ = some o₁ := by
-    simp [SyncModel.contribObj?, SyncModel.actAt, c₁, hact₁]
-  have hw₁ : (S.sync.syncModel L cid M₀ cuts).waitObj? w₁ = some o₁ := by
-    rcases hwaitM with ⟨p, rfl⟩ | rfl
-    · simp [SyncModel.waitObj?, SyncModel.actAt, w₁, hactM₁]
-    · simp [SyncModel.waitObj?, SyncModel.actAt, w₁, hactM₁]
-  have hc₂ : (S.sync.syncModel L cid M₀ cuts).contribObj? c₂ = some o₂ := by
-    simp [SyncModel.contribObj?, SyncModel.actAt, c₂, hactM₂]
-  have hw₂ : (S.sync.syncModel L cid M₀ cuts).waitObj? w₂ = some o₂ := by
-    rcases hwait₂ with ⟨p, rfl⟩ | rfl
-    · simp [SyncModel.waitObj?, SyncModel.actAt, w₂, hact₂]
-    · simp [SyncModel.waitObj?, SyncModel.actAt, w₂, hact₂]
-  have hle₁' : (S.sync.syncPlan L cid M₀ cuts).num c₁ ≤ (S.sync.syncPlan L cid M₀ cuts).num w₁ := by
-    simpa [c₁, w₁, hnum₁, hnumM₁] using hle₁
-  have hle₂' : (S.sync.syncPlan L cid M₀ cuts).num c₂ ≤ (S.sync.syncPlan L cid M₀ cuts).num w₂ := by
-    simpa [c₂, w₂, hnumM₂, hnum₂] using hle₂
-  have hlenM : idxM₂ < ((S.sync.syncModel L cid M₀ cuts).prog ⟨tidM, htLtM⟩).length :=
-    SyncModel.act_lt hactM₂
-  have hmid : w₁ = c₂ ∨ (S.sync.syncModel L cid M₀ cuts).Before (S.sync.syncPlan L cid M₀ cuts) w₁ c₂ := by
+  have hStep₁' : (S.sync.syncPlan L cid M₀ cuts).num c₁ = (S.sync.syncPlan L cid M₀ cuts).num w₁ ∨
+      ((∃ p, actM₁ = .waitParity o₁ p) ∧ (S.sync.syncModel L cid M₀ cuts).WellNumbered (S.sync.syncPlan L cid M₀ cuts)) ∨
+      (actM₁ = .waitRound o₁ ∧ (S.sync.syncModel L cid M₀ cuts).RoundPrev (S.sync.syncPlan L cid M₀ cuts) o₁ w₁.1) := by
+    rcases hStep₁ with heq | hwp | ⟨hwr, hR⟩
+    · exact Or.inl (by simpa [c₁, w₁, hnum₁, hnumM₁] using heq)
+    · exact Or.inr (Or.inl hwp)
+    · exact Or.inr (Or.inr ⟨hwr, hR htLtM⟩)
+  have hStep₂' : (S.sync.syncPlan L cid M₀ cuts).num c₂ = (S.sync.syncPlan L cid M₀ cuts).num w₂ ∨
+      ((∃ p, act₂ = .waitParity o₂ p) ∧ (S.sync.syncModel L cid M₀ cuts).WellNumbered (S.sync.syncPlan L cid M₀ cuts)) ∨
+      (act₂ = .waitRound o₂ ∧ (S.sync.syncModel L cid M₀ cuts).RoundPrev (S.sync.syncPlan L cid M₀ cuts) o₂ w₂.1) := by
+    rcases hStep₂ with heq | hwp | ⟨hwr, hR⟩
+    · exact Or.inl (by simpa [c₂, w₂, hnumM₂, hnum₂] using heq)
+    · exact Or.inr (Or.inl hwp)
+    · exact Or.inr (Or.inr ⟨hwr, hR htLt₂⟩)
+  have hb₁ := DlfSummary.beforeWhen_of_tagged_events hev₁ hrel₁ hact₁ hevM₁ hcopyM₁ hactM₁ hwaitM
+    (by simpa [c₁, w₁, hnum₁, hnumM₁] using hle₁) hE hStep₁'
+  have hb₂ := DlfSummary.beforeWhen_of_tagged_events hevM₂ hrelM₂ hactM₂ hev₂ htag₂.2.1 hact₂ hwait₂
+    (by simpa [c₂, w₂, hnumM₂, hnum₂] using hle₂) hE hStep₂'
+  have hbef : (S.sync.syncModel L cid M₀ cuts).BeforeWhen (S.sync.syncPlan L cid M₀ cuts)
+      (S.sync.memPhaseAllow L cid M₀ cuts) c₁ w₂ := by
     rcases Nat.eq_or_lt_of_le hmidLe with heq | hlt
-    · left; simp [w₁, c₂, heq]
-    · right; exact SyncModel.Before.of_prog hlt hlenM
-  exact SyncModel.Before.of_two_hops hE hN hG1 (Or.inl rfl) hc₁ hw₁ hle₁' hmid hc₂ hw₂ hle₂' (Or.inl rfl)
+    · subst heq
+      exact hb₁.trans hb₂
+    · exact (hb₁.trans (SyncModel.BeforeWhen.of_prog hlt (SyncModel.act_lt hactM₂))).trans hb₂
+  exact ⟨c₁, w₂, hdone₁, ⟨tag₂, hev₂, htag₂⟩, hbef, fun ha₁ ha₂ => hfence ha₁ ha₂ htLt₁ hev₁⟩
 
 /-- Proof-tracked pairwise shared-memory DRF obligation using `SyncHbOrdered` (`SyncModel.Before`). -/
 def TrackedPairSafe (S : DrfSummary) (ms : MemSpec 𝕜)

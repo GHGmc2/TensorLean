@@ -305,8 +305,7 @@ def ppBaseCausality (x y : Ev) : Prop :=
   G.baseCausality x y ∧
     ((G.proxyOf x = some .generic ∧ G.proxyOf y = some .generic) ∨
      (G.proxyOf x = G.proxyOf y ∧ (G.info x).cta = (G.info y).cta) ∨
-     G.proxyFenced x y ∨
-     (G.isRead x ∧ ¬ G.isWrite x ∧ G.isWrite y))
+     G.proxyFenced x y)
 
 def rfRel (w r : Ev) : Prop := ∃ b, G.rf b (some w) r
 def coRel (w₁ w₂ : Ev) : Prop := ∃ b, G.co b w₁ w₂
@@ -902,13 +901,13 @@ theorem drf_sc_traces_agree [Fintype Ev] [DecidableEq Ev]
 
 structure SpoKernelDRFCond : Prop where
   conflicts_ordered : ∀ x y : Ev, G.conflicts x y → G.baseCausality x y ∨ G.baseCausality y x
-  generic_write_to_async_fenced : ∀ W X : Ev,
-    G.isWrite W → G.proxyOf W = some .generic → G.proxyOf X = some .async →
+  generic_to_async_fenced : ∀ W X : Ev,
+    G.conflicts W X → G.proxyOf W = some .generic → G.proxyOf X = some .async →
     G.baseCausality W X →
     ∃ f : Ev, G.fenceCovers f W ∧
       ((G.po W f ∧ G.baseCausality f X) ∨ (G.baseCausality W f ∧ G.baseCausality f X))
-  async_write_to_generic_implicit_fence : ∀ W X : Ev,
-    G.isWrite W → G.proxyOf W = some .async → G.proxyOf X = some .generic →
+  async_to_generic_fenced : ∀ W X : Ev,
+    G.conflicts W X → G.proxyOf W = some .async → G.proxyOf X = some .generic →
     G.baseCausality W X → G.proxyFenced W X
   async_to_async_same_cta_or_fenced : ∀ W X : Ev,
     G.conflicts W X → G.proxyOf W = some .async → G.proxyOf X = some .async →
@@ -948,22 +947,14 @@ theorem spokernel_checks_imply_proxy_scoped_drf (hsk : G.SpoKernelDRFCond) :
     rcases G.proxyOf_isSome_of_mem hmx with hpx | hpx <;>
     rcases G.proxyOf_isSome_of_mem hmy with hpy | hpy
     · exact Or.inl ⟨hpx, hpy⟩
-    · by_cases hwx : G.isWrite x
-      · obtain ⟨f, hcov, (⟨hpo, hfx⟩ | ⟨hxf, hfx⟩)⟩ :=
-          hsk.generic_write_to_async_fenced x y hwx hpx hpy hbc
-        · exact Or.inr (Or.inr (Or.inl ⟨f, hcov, G.po_sub_baseCausality hpo, hfx⟩))
-        · exact Or.inr (Or.inr (Or.inl ⟨f, hcov, hxf, hfx⟩))
-      · have hwy : G.isWrite y := hconf.2.2.resolve_left hwx
-        have hrx : G.isRead x := hmx.resolve_right hwx
-        exact Or.inr (Or.inr (Or.inr ⟨hrx, hwx, hwy⟩))
-    · by_cases hwx : G.isWrite x
-      · exact Or.inr (Or.inr (Or.inl (hsk.async_write_to_generic_implicit_fence x y hwx hpx hpy hbc)))
-      · have hwy : G.isWrite y := hconf.2.2.resolve_left hwx
-        have hrx : G.isRead x := hmx.resolve_right hwx
-        exact Or.inr (Or.inr (Or.inr ⟨hrx, hwx, hwy⟩))
+    · obtain ⟨f, hcov, (⟨hpo, hfx⟩ | ⟨hxf, hfx⟩)⟩ :=
+        hsk.generic_to_async_fenced x y hconf hpx hpy hbc
+      · exact Or.inr (Or.inr ⟨f, hcov, G.po_sub_baseCausality hpo, hfx⟩)
+      · exact Or.inr (Or.inr ⟨f, hcov, hxf, hfx⟩)
+    · exact Or.inr (Or.inr (hsk.async_to_generic_fenced x y hconf hpx hpy hbc))
     · rcases hsk.async_to_async_same_cta_or_fenced x y hconf hpx hpy hbc with hcta | hf
       · exact Or.inr (Or.inl ⟨by rw [hpx, hpy], hcta⟩)
-      · exact Or.inr (Or.inr (Or.inl hf))
+      · exact Or.inr (Or.inr hf)
   intro x y hconf
   rcases hsk.conflicts_ordered x y hconf with hxy | hyx
   · exact Or.inl (hlift x y hconf hxy)

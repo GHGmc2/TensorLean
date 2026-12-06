@@ -1,12 +1,11 @@
 import PtxSem.Symbolic.SymRegs
 import PtxSem.Symbolic.MetaTheory.TermEval
 
-/-! The symbolic step is sound: where a register's term has a value, that value is what the
-register holds (a predicate as 1 or 0, any other register by its bits, in range), and an
-instruction that steps keeps it so (`SymRegs.step_sound`). The variables stand for what the launch
-gives the thread (`ThreadEnv`), and a load from global memory's for what the load reads
-(`GlobalLoadsRead`), a load from shared memory at an address the same in every thread for what the
-load reads (`SharedLoadsRead`). -/
+/-! Integer-level symbolic register soundness: where a register's term has an integer value, that
+value is what the register holds (a predicate as 1 or 0, any other register by its bits, in range),
+and pure integer, bit, predicate, special-register, parameter-load, and shared-load instructions
+preserve it. Value-level full-instruction soundness (including floats and `initCell` global/generic
+loads against launch memory `M₀`) lives in `StepSoundVal` and `GridSoundVal`. -/
 
 set_option linter.unusedSectionVars false
 
@@ -358,24 +357,6 @@ structure ThreadEnv (L : Launch 𝕜) (tid : Nat) (env : Var → Option ℤ) : P
   `Launch.cta_aligned`) -/
   clusterAligned : L.clustered →
     L.ctaid.x % L.cluster.x = 0 ∧ L.ctaid.y % L.cluster.y = 0 ∧ L.ctaid.z % L.cluster.z = 0
-
-/-- The loads from global memory of instruction `i` at `site` (from thread state `th`, shared state
-`sh`) read what their variables say: each variable reads as the value its load gives. -/
-def GlobalLoadsRead (L : Launch 𝕜) (env : Var → Option ℤ) (site : Nat) (th : Thread 𝕜) (sh : CTAShared 𝕜) :
-    Instr → Prop
-  | .ld .global t _ _ a => ∀ p, th.addrIn? .global a = some p → ∀ v, (L.read sh .global).load p t.width = some v →
-      Reads env (.bits t.width) (.var (.globalLoad site 0 t.width)) v
-  | .ldv .global t _ ds a => ∀ p, th.addrIn? .global a = some p → ∀ j < ds.length, ∀ v,
-      (L.read sh .global).load (p + j * t.width.bytes) t.width = some v →
-      Reads env (.bits t.width) (.var (.globalLoad site j t.width)) v
-  -- a generic load's, from where it is placed
-  | .ld .generic t _ _ a => ∀ p, th.addrIn? .generic a = some p → ∀ v,
-      (L.read sh (L.spaceAt .generic p t.width.bytes)).load p t.width = some v →
-      Reads env (.bits t.width) (.var (.globalLoad site 0 t.width)) v
-  | .ldv .generic t _ ds a => ∀ p, th.addrIn? .generic a = some p → ∀ j < ds.length, ∀ v,
-      (L.read sh (L.spaceAt .generic p (ds.length * t.width.bytes))).load (p + j * t.width.bytes) t.width = some v →
-      Reads env (.bits t.width) (.var (.globalLoad site j t.width)) v
-  | _ => True
 
 /-- The loads from shared memory of instruction `i` at `site` (from thread state `th`, shared state
 `sh`) read what their variables say: each variable reads as the value its load gives (an assumption
@@ -1473,26 +1454,43 @@ theorem reads_sreg (hL : ThreadEnv L tid env) {s : SReg} (hw : s.width = .w32) {
       exact this.symm
   case clusteridX | clusteridY | clusteridZ | nclusteridX | nclusteridY | nclusteridZ =>
     simp only [sregTerm] at hz
-    -- the variable's value: the cluster's first CTA's index (or the grid's extent), its register below 2^32
+    have hdiv {r : SReg} {a c : Nat}
+        (hb : ∀ z, (SymTerm.var (.sreg r)).eval env = some z → z = a)
+        (hfit : a < 2 ^ 32)
+        (hz : (SymTerm.mk2 (.ibin .div ⟨.u, .w32⟩) (.var (.sreg r)) (.const c)).eval env = some z) :
+        z = (a / c : Nat) := by
+      by_cases hc : c = 0
+      · rw [SymTerm.eval_mk2_of_not_pbin _ (by simp)] at hz
+        obtain ⟨za, zb, -, hzb, hz⟩ := eval_app2_some hz
+        simp only [SymTerm.eval, Option.some.injEq] at hzb; subst hzb
+        simp [Fn2.eval, IBin.eval, ITy.read, hc] at hz
+      · simpa using imp_divrem hb hfit hc (Or.inl rfl) z hz
+    simp only [Launch.sreg, Launch.nclusterid, Option.some.injEq] at hv; subst hv
     first
-      | (have hb : ∀ z, (SymTerm.var (.sreg .ctaidX)).eval env = some z → z = L.ctaid.x := fun z hz => by
-          have := byVar .ctaidX hz
-          unfold Launch.sregVar at this; split at this
+      | exact hdiv (r := .ctaidX) (fun z hz => by
+          have := byVar .ctaidX hz; simp only [Launch.sregVar] at this; split at this
           · simpa using this.symm
-          · simp [Launch.sreg, Launch.rankOf, *, Dim3.pos] at this; omega
-         have hfit : L.ctaid.x < 2 ^ 32 := by
-           have := hL.sregFits .ctaidX _ rfl; simp [SReg.width, Width.bits] at this; omega
-         simp only [Launch.sreg, Option.some.injEq] at hv; subst hv
-         by_cases hc : L.cluster.x = 0
-         · rw [SymTerm.eval_mk2_of_not_pbin _ (by simp)] at hz
-           obtain ⟨za, zb, -, hzb, hz⟩ := eval_app2_some hz
-           simp only [SymTerm.eval, Option.some.injEq] at hzb; subst hzb
-           simp [Fn2.eval, IBin.eval, hc] at hz
-         · simpa using imp_divrem hb hfit hc (Or.inl rfl) z hz)
-      | (simp only [Launch.sreg, Option.some.injEq] at hv; subst hv
-         rw [SymTerm.eval_mk2_of_not_pbin _ (by simp)] at hz
-         obtain ⟨za, zb, hza, hzb, hz⟩ := eval_app2_some hz
-         sorry)
+          · simp [Launch.sreg, Launch.rankOf, *, Dim3.pos] at this; omega)
+          (by have := hL.sregFits .ctaidX _ rfl; simp [SReg.width, Width.bits] at this; omega) hz
+      | exact hdiv (r := .ctaidY) (fun z hz => by
+          have := byVar .ctaidY hz; simp only [Launch.sregVar] at this; split at this
+          · simpa using this.symm
+          · simp [Launch.sreg, Launch.rankOf, *, Dim3.pos] at this; omega)
+          (by have := hL.sregFits .ctaidY _ rfl; simp [SReg.width, Width.bits] at this; omega) hz
+      | exact hdiv (r := .ctaidZ) (fun z hz => by
+          have := byVar .ctaidZ hz; simp only [Launch.sregVar] at this; split at this
+          · simpa using this.symm
+          · simp [Launch.sreg, Launch.rankOf, *, Dim3.pos] at this; omega)
+          (by have := hL.sregFits .ctaidZ _ rfl; simp [SReg.width, Width.bits] at this; omega) hz
+      | exact hdiv (r := .nctaidX) (fun z hz => by
+          have := byVar .nctaidX hz; simp [Launch.sregVar, Launch.sreg] at this; exact this.symm)
+          (by have := hL.sregFits .nctaidX _ rfl; simp [SReg.width, Width.bits] at this; omega) hz
+      | exact hdiv (r := .nctaidY) (fun z hz => by
+          have := byVar .nctaidY hz; simp [Launch.sregVar, Launch.sreg] at this; exact this.symm)
+          (by have := hL.sregFits .nctaidY _ rfl; simp [SReg.width, Width.bits] at this; omega) hz
+      | exact hdiv (r := .nctaidZ) (fun z hz => by
+          have := byVar .nctaidZ hz; simp [Launch.sregVar, Launch.sreg] at this; exact this.symm)
+          (by have := hL.sregFits .nctaidZ _ rfl; simp [SReg.width, Width.bits] at this; omega) hz
   case ntidX | ntidY | ntidZ =>
     cases hn : L.ntid with
     | none =>
@@ -1641,14 +1639,6 @@ theorem reads_widen {t : ITy} {w : Width} (hne : w ≠ t.width) {x : SymTerm} {v
   | num f q => simp at hw
   | pair lo hi => simp at hw
 
-theorem reads_globalLoadValue {site j : Nat} {t : ITy} {w : Width} (A : SymTerm) {v v' : Val 𝕜}
-    (hm : env (.memRead site j) = none)
-    (hv : Reads env (.bits t.width) (.var (.globalLoad site j t.width)) v) (hw : t.widen w v = some v') :
-    Reads env (.bits w) (globalLoadValue site j t w A) v' := by
-  -- (owed: origin/main's `globalLoadValue` reads a uniform address's cell at launch, `initCell`; its proof
-  -- needs the cell unwritten before the load and `env` its launch value, an assumption not stated here)
-  sorry
-
 theorem reads_sharedLoadValue {site j : Nat} {t : ITy} {w : Width} (A : SymTerm) {v v' : Val 𝕜}
     (hm : env (.memRead site j) = none)
     (hv : Reads env (.bits t.width) (.var (.sharedLoad site j t.width)) v) (hw : t.widen w v = some v') :
@@ -1713,25 +1703,6 @@ theorem step_ld_param (hL : ThreadEnv L tid env) {t : ITy} {w : Width} {d : Reg 
     rw [← e, Int.toNat_natCast]
   · cases h
 
-theorem step_ld_global (hL : ThreadEnv L tid env) {t : ITy} {w : Width} {d : Reg (.bits w)} {a : Address Space.global.addrTy}
-    (hr : r.Describes env th.regs) (hg : GlobalLoadsRead L env site th sh (.ld .global t w d a))
-    (h : exec L tid (.ld .global t w d a) th sh = .next th' sh') :
-    (r.step L (.ld .global t w d a) site).Describes env th'.regs := by
-  simp only [exec] at h
-  split at h
-  · cases h
-  rename_i p₀ hp₀
-  obtain ⟨q, hq, h⟩ := withSome_next h
-  rw [Launch.placeOf_ne_shared (by decide)] at hq
-  cases hq
-  split_ifs at h
-  split at h
-  · rename_i v hv
-    obtain ⟨v', hv', h⟩ := withSome_next h
-    cases h
-    exact hr.set d (reads_globalLoadValue _ (hL.memReadNone _ _) (hg p₀ hp₀ v hv) hv')
-  · cases h
-
 omit [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] [Spec.Transcendental 𝕜] in
 theorem _root_.List.mapM_option_some {α β : Type} {f : α → Option β} :
     ∀ {l : List α} {vs : List β}, l.mapM f = some vs →
@@ -1750,34 +1721,6 @@ theorem _root_.List.mapM_option_some {α β : Type} {f : α → Option β} :
     cases i with
     | zero => simpa using hb
     | succ i => simpa using hi i (by simpa using h)
-
-/-- The vector load's registers, each set to its element's term. -/
-theorem describes_ldv {site : Nat} {t : ITy} {w : Width} {a : Address Space.global.addrTy} :
-    ∀ (ds : List (Reg (.bits w))) (vs : List (Val 𝕜)) (n : Nat) (r : SymRegs) (th : Thread 𝕜),
-    vs.length = ds.length →
-    (∀ j, j < ds.length → ∀ (A : SymTerm) (hv : j < vs.length),
-      Reads env (.bits w) (globalLoadValue site (n + j) t w A) vs[j]) →
-    r.Describes env th.regs →
-    ((ds.zipIdx n).foldl (fun r (d, j) => r.set (.bits w) d.idx (globalLoadValue site j t w (r.addr a))) r).Describes env
-      ((ds.zip vs).foldl (fun th (r, v) => th.set r v) th).regs
-  | [], _, _, _, _, _, _, hr => by simpa using hr
-  | d :: ds, [], _, _, _, hl, _, _ => by simp at hl
-  | d :: ds, v :: vs, n, r, th, hl, hv, hr => by
-    simp only [List.zipIdx_cons, List.foldl_cons, List.zip_cons_cons]
-    apply describes_ldv ds vs (n + 1) _ _ (by simpa using hl)
-    · intro j h A hj
-      have := hv (j + 1) (by simpa using h) A (by simpa using hj)
-      simpa [Nat.add_assoc, Nat.add_comm 1 j] using this
-    · have h0 := hv 0 (by simp) (r.addr a) (by simp)
-      simp only [Nat.add_zero] at h0
-      exact hr.set d h0
-
-theorem step_ldv_global (hL : ThreadEnv L tid env) {t : ITy} {w : Width} {ds : List (Reg (.bits w))}
-    {a : Address Space.global.addrTy} (hr : r.Describes env th.regs) (hg : GlobalLoadsRead L env site th sh (.ldv .global t w ds a))
-    (h : exec L tid (.ldv .global t w ds a) th sh = .next th' sh') :
-    (r.step L (.ldv .global t w ds a) site).Describes env th'.regs := by
-  -- (owed: a vector load's elements as `globalLoadValue` reads them since origin/main's launch cells)
-  sorry
 
 /-- A vector's loads from parameter space, from one address, each into its register: the
 registers describe what they get. -/
@@ -1851,40 +1794,6 @@ theorem genericParam_spaceAt (hr : r.Describes env th.regs) (hbase : r.BaseReads
       cases hp
       simp
   · cases h
-
-theorem step_ld_generic (hL : ThreadEnv L tid env) {t : ITy} {w : Width} {d : Reg (.bits w)}
-    {a : Address Space.generic.addrTy} (hr : r.Describes env th.regs) (hbase : r.BaseReads env th)
-    (hg : GlobalLoadsRead L env site th sh (.ld .generic t w d a))
-    (h : exec L tid (.ld .generic t w d a) th sh = .next th' sh') :
-    (r.step L (.ld .generic t w d a) site).Describes env th'.regs := by
-  simp only [exec] at h
-  split at h
-  · cases h
-  rename_i p₀ hp₀
-  obtain ⟨q, hq, h⟩ := withSome_next h
-  rw [Launch.placeOf_ne_shared (by decide)] at hq
-  cases hq
-  split_ifs at h
-  split at h
-  · rename_i v hv
-    obtain ⟨v', hv', h⟩ := withSome_next h
-    cases h
-    simp only [SymRegs.step]
-    split
-    · rename_i hpar
-      obtain ⟨hsp, hA⟩ := genericParam_spaceAt hr hbase hp₀ hpar
-      rw [hsp] at hv
-      exact hr.set d (reads_paramValue (sh := sh) hL hA (by simpa using hv) hv')
-    · exact hr.set d (reads_globalLoadValue _ (hL.memReadNone _ _) (hg p₀ hp₀ v hv) hv')
-  · cases h
-
-theorem step_ldv_generic (hL : ThreadEnv L tid env) {t : ITy} {w : Width} {ds : List (Reg (.bits w))}
-    {a : Address Space.generic.addrTy} (hr : r.Describes env th.regs)
-    (hg : GlobalLoadsRead L env site th sh (.ldv .generic t w ds a))
-    (h : exec L tid (.ldv .generic t w ds a) th sh = .next th' sh') :
-    (r.step L (.ldv .generic t w ds a) site).Describes env th'.regs := by
-  -- (owed: a vector load's elements as `globalLoadValue` reads them since origin/main's launch cells)
-  sorry
 
 /-- Each width the half of the one before. -/
 def HalfChain : Width → List Width → Prop
@@ -2298,89 +2207,6 @@ theorem step_fsetp (hL : ThreadEnv L tid env) {c : Cmp} {u ftz : Bool} {t : FTy}
           exact ⟨fun ⟨h1, h2⟩ => hne' ⟨h1.symm, h2.symm⟩, fun ⟨h1, h2⟩ => hne ⟨h1.symm, h2.symm⟩, by simp⟩)]
         exact hr τ k
 
-/-- A warp collective waits for its warp: alone, a thread does not step. -/
-theorem exec_collective_next {w : Width} {m : Operand (.bits w)}
-    (h : (withInt th m fun z => if z.toNat.testBit (tid % 32) then Outcome.block
-      else Outcome.wrong "warp collective: the lane is not in its member mask") = .next th' sh') : False := by
-  obtain ⟨z, -, h⟩ := withInt_next h
-  split at h <;> cases h
-
-set_option maxHeartbeats 800000 in
-/-- The symbolic step is sound: an instruction that steps keeps the registers described, the
-variables standing for what the launch gives the thread and what its loads read (excluding
-`mbarTryWaitParity`, whose symbolic step records extra ghost probe registers). -/
-theorem step_sound (hL : ThreadEnv L tid env) {i : Instr} (hnp : ¬ (i matches .mbarTryWaitParity ..))
-    (hr : r.Describes env th.regs)
-    (hbase : r.BaseReads env th) (hg : GlobalLoadsRead L env site th sh i) (hs : SharedLoadsRead L env site tid th sh i)
-    (h : exec L tid i th sh = .next th' sh') :
-    (r.step L i site).Describes env th'.regs := by
-  cases i
-  case mbarTryWaitParity => exact False.elim (hnp rfl)
-  case clcIsCanceled => exact step_clcIsCanceled hr h
-  case clcFirstCtaid => exact step_clcFirstCtaid hr h
-  case ld sp t w d a =>
-    cases sp
-    · exact step_ld_global hL hr hg h
-    · exact step_ld_shared hL hr hs h
-    · exact step_ld_param hL hr hbase h
-    · exact step_ld_generic hL hr hbase hg h
-  case ldv sp t w ds a =>
-    cases sp
-    · exact step_ldv_global hL hr hg h
-    · exact step_ldv_shared hL hr hs h
-    · exact step_ldv_param hL hr hbase h
-    · exact step_ldv_generic hL hr hg h
-  case cvt irnd m dt st dw sw d a =>
-    cases dt <;> cases st
-    · exact step_cvt_int hr hbase h
-    all_goals exact step_cvt_data hr h rfl
-  case fbin => exact step_fbin hr h
-  case ffma => exact step_ffma hr h
-  case ffmaMix => exact step_ffmaMix hr h
-  case fun1 => exact step_fun1 hr h
-  case cvtPack => exact step_cvtPack hr h
-  case cvtToF8x2 => exact step_cvtToF8x2 hr h
-  case cvtFromF8x2 => exact step_cvtFromF8x2 hr h
-  case fsetp => exact step_fsetp hL hr h
-  case shfl mode d p a b c m => exact (exec_collective_next h).elim
-  case elect d p m => exact (exec_collective_next h).elim
-  case vote mode d a m => exact (exec_collective_next h).elim
-  case ballot d a m => exact (exec_collective_next h).elim
-  case redux op ab t d a m => exact (exec_collective_next h).elim
-  case movSReg => exact step_movSReg hL hr h
-  case movSReg64 => exact step_movSReg64 hL hr h
-  case mov => exact step_mov hr hbase h
-  case mapa => exact step_mapa hL hr hbase h
-  case setp => exact step_setp hr hbase h
-  case ibin => exact step_ibin hr hbase h
-  case iun => exact step_iun hr hbase h
-  case shl => exact step_shl hr hbase h
-  case shr => exact step_shr hr hbase h
-  case bfe => exact step_bfe hr hbase h
-  case popc => exact step_popc hr hbase h
-  case mulWide => exact step_mulWide hr hbase h
-  case madLo => exact step_madLo hr hbase h
-  case madWide => exact step_madWide hr hbase h
-  case selp => exact step_selp hr hbase h
-  case pbin => exact step_pbin hr hbase h
-  case pnot => exact step_pnot hr hbase h
-  case cvtaToGlobal => exact step_cvtaToGlobal hr hbase h
-  case cvtaParam => exact step_cvtaParam hr hbase h
-  case cvtaShared => exact step_cvtaShared hL hr hbase h
-  case cvtaToShared => exact step_cvtaToShared hL hr hbase h
-  case atom =>
-    exact describes_dsts_noValue hr h rfl (fun j => .var (.memRead site j)) fun j => by simp [SymTerm.eval, hL.memReadNone]
-  case pack => exact step_pack hr hbase h
-  case prmt => exact step_prmt hr hbase h
-  case addx2 => exact step_addx2 hr hbase h
-  case unpack => exact step_unpack hr hbase h
-  case ldmatrix => simp [exec] at h
-  case stmatrix => simp [exec] at h
-  case mmaSync => simp [exec] at h
-  case wgmma => simp [exec] at h
-  case tcLd => simp [exec] at h
-  all_goals exact describes_forget hr h
-
 omit [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] [Spec.Transcendental 𝕜] in
 theorem getD_insertAll (keys : List RegKey) (f : RegKey → SymTerm) (m : Std.HashMap RegKey SymTerm)
     (k : RegKey) (fallback : SymTerm) :
@@ -2477,45 +2303,6 @@ theorem Describes.dropProbes {env : Var → Option ℤ} {rf : RegFile 𝕜} {r�
       · exact Reads.of_eval_none rfl _
       · exact hacc τ k
     · exact hacc
-
-theorem stepProbes_sound {L : Launch 𝕜} {tid site : Nat} {env : Var → Option ℤ} {r : SymRegs}
-    {th th' : Thread 𝕜} {sh sh' : CTAShared 𝕜} (hL : ThreadEnv L tid env) {i : Instr}
-    (hnp : ¬ (i matches .mbarTryWaitParity ..)) (hr : r.Describes env th.regs)
-    (hbase : r.BaseReads env th) (hg : GlobalLoadsRead L env site th sh i) (hs : SharedLoadsRead L env site tid th sh i)
-    (h : exec L tid i th sh = .next th' sh') :
-    (r.stepProbes L i site).Describes env th'.regs := by
-  unfold SymRegs.stepProbes
-  split_ifs with hm
-  · exact False.elim (hnp hm)
-  · exact Describes.dropProbes (probeGhosts i) (step_sound hL hnp hr hbase hg hs h)
-
-/-- A guarded instruction's step is sound: where its guard's term reads as whether the guard holds,
-its results where it does, the old values elsewhere. -/
-theorem stepGuarded_sound (hL : ThreadEnv L tid env) {gi : GInstr} {gt : SymTerm}
-    (hnp : ¬ (gi.instr matches .mbarTryWaitParity ..))
-    (hgt : Reads (𝕜 := 𝕜) env .pred gt (gi.guard.all (·.holds th.regs))) (hr : r.Describes env th.regs)
-    (hbase : r.BaseReads env th)
-    (hg : GlobalLoadsRead L env site th sh gi.instr) (hs : SharedLoadsRead L env site tid th sh gi.instr)
-    (h : execG L tid gi th sh = .next th' sh') :
-    (r.stepGuarded L gt gi.instr site).Describes env th'.regs := by
-  intro τ k
-  simp only [SymRegs.stepGuarded]
-  set r' := r.stepProbes L gi.instr site
-  set ghosts := (probeGhosts gi.instr).filter fun (τ, k) => r'.map.contains (tyCode τ, k) || r.map.contains (tyCode τ, k)
-  rw [get_setAll (gi.instr.dsts ++ ghosts) (fun τ k => SymTerm.mk3 .selp gt (r'.get τ k) (r.get τ k))]
-  rcases execG_next h with ⟨hp, th'', he, hregs⟩ | ⟨hp, hregs⟩
-  · rw [hregs]
-    split
-    · have hnew := stepProbes_sound hL hnp hr hbase hg hs he τ k
-      simpa [hp] using reads_selp (v := th''.regs.get ⟨k⟩) hgt (fun _ => hnew) (fun h => by simp [hp] at h)
-    · rename_i hk
-      have hk_dst : (τ, k) ∉ gi.instr.dsts := fun hm => hk (List.mem_append_left ghosts hm)
-      rw [exec_frame he ⟨k⟩ hk_dst]
-      exact hr τ k
-  · rw [hregs]
-    split
-    · simpa [hp] using reads_selp (u := th.regs.get ⟨k⟩) hgt (fun h => by simp [hp] at h) (fun _ => hr τ k)
-    · exact hr τ k
 
 end SymRegs
 

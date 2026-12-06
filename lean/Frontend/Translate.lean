@@ -57,32 +57,101 @@ def andThen : Stmt → Stmt → Stmt
   | a, .skip => a
   | a, b => .seq a b
 
+/-- Whether instruction `i` only computes registers: no memory, no synchronization, no warp collective. -/
+def registerOnly : Instr → Bool
+  | .cvtaToGlobal .. | .cvtaParam .. | .cvtaShared .. | .cvtaToShared .. | .movSReg .. | .movSReg64 .. | .mapa ..
+  | .setp .. | .fsetp .. | .ibin .. | .iun .. | .shl .. | .shr .. | .bfe .. | .popc .. | .mulWide .. | .madLo ..
+  | .madWide .. | .mov .. | .selp .. | .pbin .. | .pnot .. | .fbin .. | .ffma .. | .ffmaMix .. | .fun1 .. | .cvt ..
+  | .cvtPack .. | .cvtFromF8x2 .. | .cvtToF8x2 .. | .pack .. | .unpack .. | .addc .. | .lop3 .. | .prmt .. | .addx2 ..
+  | .shf .. | .bfi .. | .brev .. | .clz .. | .bfind .. | .fmax3 .. => true
+  | _ => false
+
+/-- A recognized spin-wait block on an mbarrier: the index of the `mbarrier.try_wait.parity`
+instruction (`waitPc`), its completion predicate (`pred`), and the index of the first trailing
+branch instruction (`branchPc`). Instructions in `[start, waitPc)` are loop-invariant register-only
+setup (e.g. `mov.u32 %r7, 0` inside `<cuda/ptx>`'s spin loop); instructions in `(waitPc, branchPc)`
+are post-test boolean conversion (`selp` + `setp`) evaluated once the spin succeeds (`pred = true`). -/
+structure SpinBlock where
+  waitPc   : Nat
+  pred     : Reg .pred
+  branchPc : Nat
+  deriving BEq, Repr
+
 /-- The control-flow graph: block `k` is `[start[k], stop[k])` and ends as `term[k]`; `spin[k]` the
-predicate of the spin on an mbarrier block `k` is (`spinAt?`), a wait. -/
+spin on an mbarrier block `k` is (`spinAt?`), a wait. -/
 structure CFG where
   start : Array Nat
   stop  : Array Nat
   term  : Array Terminator
   succ  : Array (List Nat)
   pred  : Array (List Nat)
-  spin  : Array (Option (Reg .pred))
+  spin  : Array (Option SpinBlock)
 
 def CFG.size (g : CFG) : Nat := g.start.size
 
-/-- A spin on an mbarrier from `pc`, `L: try_wait p; @!p bra L` or (CUTLASS's) `L: try_wait p; @p bra D;
-bra L; D:`, where no branch enters it but at `L`: its predicate and the first instruction after it. One
-operator, the wait `do try_wait p while !p` (`Loop.spin?`): a block of its own without a back edge, so that a
-loop whose header is the same instruction (FA4 sm100 backward's dQ loop, `$L__BB0_269` at its `LAB_WAIT`)
-is a loop of its own around the wait, not one natural loop with the spin's back edge. -/
-def spinAt? (prog : Program) (targets : Array Bool) (pc : Nat) : Option (Reg .pred × Nat) :=
+/-- A spin on an mbarrier from `pc`, `L: try_wait p; @!p bra L`, (CUTLASS's) `L: try_wait p; @p bra D;
+bra L; D:`, or (`<cuda/ptx>`'s) optional loop-invariant register-only setup followed by `try_wait p;
+selp r, vT, vF, p; setp.eq/ne q, r, v; @q/@!q bra L` (or `@!q/@q bra D; bra L; D:`), where no branch
+enters it but at `L`: its spin metadata and the first instruction after it. One operator, the wait
+`do try_wait p while !p` (`Loop.spin?`): a block of its own without a back edge, so that a loop whose
+header is the same instruction (FA4 sm100 backward's dQ loop, `$L__BB0_269` at its `LAB_WAIT`) is a
+loop of its own around the wait, not one natural loop with the spin's back edge. -/
+def spinAt? (prog : Program) (targets : Array Bool) (pc : Nat) : Option (SpinBlock × Nat) := Id.run do
   let entered (i : Nat) : Bool := targets[i]?.getD false
-  match prog[pc]?, prog[pc + 1]?, prog[pc + 2]? with
-  | some ⟨none, .mbarTryWaitParity p _ _, _, _, _, _⟩, some ⟨some ⟨p', true⟩, .bra l, _, _, _, _⟩, _ =>
-    if p' = p && l = pc && !entered (pc + 1) then some (p, pc + 2) else none
-  | some ⟨none, .mbarTryWaitParity p _ _, _, _, _, _⟩, some ⟨some ⟨p', false⟩, .bra d, _, _, _, _⟩,
-    some ⟨none, .bra l, _, _, _, _⟩ =>
-    if p' = p && d = pc + 3 && l = pc && !entered (pc + 1) && !entered (pc + 2) then some (p, pc + 3) else none
-  | _, _, _ => none
+  -- allow up to 8 unguarded register-only setup instructions before `try_wait` (e.g. `mov.u32 %r7, 0`)
+  let mut waitPc := pc
+  for _ in [0:8] do
+    if waitPc > pc && entered waitPc then return none
+    match prog[waitPc]? with
+    | some ⟨none, .mbarTryWaitParity .., _, _, _, _⟩ => break
+    | some ⟨none, i, _, _, _, _⟩ =>
+      if registerOnly i then waitPc := waitPc + 1 else return none
+    | _ => return none
+  if waitPc > pc && entered waitPc then return none
+  let some ⟨none, .mbarTryWaitParity p _ _, _, _, _, _⟩ := prog[waitPc]? | return none
+  -- check loop-invariance of prefix `[pc, waitPc)`: no prefix instruction may read a register written
+  -- by itself, a later prefix instruction, `try_wait`, or the trailing conversion `[waitPc, branchPc)`
+  let prefixInvariant (branchPc : Nat) : Bool :=
+    (List.range (waitPc - pc)).all fun d =>
+      let i := pc + d
+      let srcs := (prog[i]?.map (·.instr.srcs)).getD []
+      let writtenLater := (List.range (branchPc - i)).flatMap fun off =>
+        (prog[i + off]?.map (·.instr.dsts)).getD []
+      srcs.all fun s => !writtenLater.contains s
+  let matchBranch (bPc : Nat) (q : Reg .pred) (retryNeg : Bool) : Option (SpinBlock × Nat) :=
+    match prog[bPc]?, prog[bPc + 1]? with
+    | some ⟨some ⟨q', neg⟩, .bra t, _, _, _, _⟩, next? =>
+      if q' == q && neg == retryNeg && t == pc && !entered bPc && prefixInvariant bPc then
+        some ({ waitPc, pred := p, branchPc := bPc }, bPc + 1)
+      else match next? with
+        | some ⟨none, .bra l, _, _, _, _⟩ =>
+          if q' == q && neg == !retryNeg && t == bPc + 2 && l == pc &&
+              !entered bPc && !entered (bPc + 1) && prefixInvariant bPc then
+            some ({ waitPc, pred := p, branchPc := bPc }, bPc + 2)
+          else none
+        | _ => none
+    | _, _ => none
+  -- direct predicate branch (`@!p bra L` or `@p bra D; bra L`)
+  if let some res := matchBranch (waitPc + 1) p true then return some res
+  -- `<cuda/ptx>` boolean wrapper: `selp r, vT, vF, p; setp.eq/ne q, r, v; branch`
+  match prog[waitPc + 1]?, prog[waitPc + 2]? with
+  | some ⟨none, .selp t r (.imm vT) (.imm vF) (.reg p'), _, _, _, _⟩,
+    some ⟨none, .setp cmp t2 q x y, _, _, _, _⟩ =>
+    if p' != p || vT == vF || t2.width != t.width || entered (waitPc + 1) || entered (waitPc + 2) then
+      return none
+    let cmpVal (lhs rhs : Int) : Option Bool := match cmp with
+      | .eq => some (lhs == rhs)
+      | .ne => some (lhs != rhs)
+      | _ => none
+    let evalPair : Option (Bool × Bool) := match x, y with
+      | .reg r', .imm v => if r'.idx == r.idx then do pure (← cmpVal vT v, ← cmpVal vF v) else none
+      | .imm v, .reg r' => if r'.idx == r.idx then do pure (← cmpVal v vT, ← cmpVal v vF) else none
+      | _, _ => none
+    match evalPair with
+    | some (false, true) => return matchBranch (waitPc + 3) q false
+    | some (true, false) => return matchBranch (waitPc + 3) q true
+    | _ => return none
+  | _, _ => return none
 
 def cfg (prog : Program) : CFG := Id.run do
   let n := prog.size
@@ -90,14 +159,14 @@ def cfg (prog : Program) : CFG := Id.run do
   for gi in prog do
     if let .bra t := gi.instr then if t < n then targets := targets.set! t true
   let mut lead := (Array.replicate (n + 1) false).set! 0 true
-  let mut spinOf : Array (Option (Reg .pred)) := Array.replicate (n + 1) none
+  let mut spinOf : Array (Option SpinBlock) := Array.replicate (n + 1) none
   let mut after := 0
   for pc in [0:n] do
     if pc < after then continue
-    if let some (p, e) := spinAt? prog targets pc then
+    if let some (sp, e) := spinAt? prog targets pc then
       -- the spin one block, ending where it does
       lead := (lead.set! pc true).set! e true
-      spinOf := spinOf.set! pc (some p)
+      spinOf := spinOf.set! pc (some sp)
       after := e
       continue
     match prog[pc]? with
@@ -279,26 +348,29 @@ def instrsOf : Stmt → List GInstr
   | .seq a b | .ite _ a b => instrsOf a ++ instrsOf b
   | .doWhile b _ => instrsOf b
 
-/-- Whether instruction `i` only computes registers: no memory, no synchronization, no warp collective. -/
-def registerOnly : Instr → Bool
-  | .cvtaToGlobal .. | .cvtaParam .. | .cvtaShared .. | .cvtaToShared .. | .movSReg .. | .movSReg64 .. | .mapa ..
-  | .setp .. | .fsetp .. | .ibin .. | .iun .. | .shl .. | .shr .. | .bfe .. | .popc .. | .mulWide .. | .madLo ..
-  | .madWide .. | .mov .. | .selp .. | .pbin .. | .pnot .. | .fbin .. | .ffma .. | .ffmaMix .. | .fun1 .. | .cvt ..
-  | .cvtPack .. | .cvtFromF8x2 .. | .cvtToF8x2 .. | .pack .. | .unpack .. | .addc .. | .lop3 .. | .prmt .. | .addx2 ..
-  | .shf .. | .bfi .. | .brev .. | .clz .. | .bfind .. | .fmax3 .. => true
-  | _ => false
-
 /-- A register index above every register the program names, in any class. -/
 def firstFreeRegister (prog : Program) : Nat :=
   prog.foldl (init := 0) fun n gi =>
     ((gi.guard.map (·.pred.idx)).toList ++ (gi.instr.dsts ++ gi.instr.srcs).map (·.2)).foldl
       (fun n i => max n (i + 1)) n
 
-/-- The non-branch instructions of block `k`, each stamped with its index; a spin's block its wait. -/
+/-- The non-branch instructions of block `k`, each stamped with its index; a spin's block runs any
+loop-invariant setup before its wait (`Loop.spin?`) and any boolean conversion after it. -/
 def blockBody (prog : Program) (g : CFG) (k : Nat) : Stmt :=
   let s := g.start[k]!
-  if let (some p, some gi) := (g.spin[k]!, (prog[s]? : Option GInstr)) then
-    .doWhile (.instr { gi with site := s }) ⟨p, true⟩ else
+  match g.spin[k]!.bind fun sp => (prog[sp.waitPc]? : Option GInstr).map (sp, ·) with
+  | some (sp, gi) =>
+    let pre := (List.range (sp.waitPc - s)).foldr (init := .skip) fun d acc =>
+      match (prog[s + d]? : Option GInstr) with
+      | some pi => andThen (.instr { pi with site := s + d }) acc
+      | none => acc
+    let post := (List.range (sp.branchPc - (sp.waitPc + 1))).foldr (init := .skip) fun d acc =>
+      let idx := sp.waitPc + 1 + d
+      match (prog[idx]? : Option GInstr) with
+      | some qi => andThen (.instr { qi with site := idx }) acc
+      | none => acc
+    andThen pre (andThen (.doWhile (.instr { gi with site := sp.waitPc }) ⟨sp.pred, true⟩) post)
+  | none =>
   (List.range (g.stop[k]! - s)).foldr (init := .skip) fun d acc =>
     match (prog[s + d]? : Option GInstr) with
     | some ⟨_, .bra _, _, _, _, _⟩ | some ⟨_, .ret, _, _, _, _⟩ | none => acc

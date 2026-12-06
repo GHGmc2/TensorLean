@@ -3946,7 +3946,7 @@ def topBar0SkelPlaced (ntid : Nat) : List SyncItemSummary → Option (List (Nat 
   | .op _ _ _ (.warpCollective _ _) _ :: rest
   | .op _ _ _ (.cpIssue _ _) _ :: rest
   | .op _ _ _ (.cpWait _) _ :: rest
-  | .op _ _ _ (.mbarArrive _ _ _) _ :: rest
+  | .op _ _ _ (.mbarArrive _ _ _ _) _ :: rest
   | .op _ _ _ (.mbarExpectTx _ _) _ :: rest
   | .op _ _ _ (.mbarWaitParity _ _) _ :: rest
   | .op _ _ _ (.tmaLoad _ _) _ :: rest
@@ -4105,7 +4105,7 @@ private theorem evalItemsTagged_topBar0_foldl
                 (.op site place g (.barSync 0 cnt?) num :: rest)).1 =
                 (tag0, .contrib (barObjId 0) 1, (0 : ℤ), true) ::
                   (DlfSummary.evalItemsTagged t (cutThreadEnv cuts L cid t) M₀ [] [] rest).1 := by
-              simp [DlfSummary.evalItemsTagged, hne, tag0]
+              simp [DlfSummary.evalItemsTagged, SyncOpSym.ctaReleasing, hne, tag0]
             cases barIdx with
             | zero =>
               simp only [List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at hget
@@ -4191,7 +4191,7 @@ private theorem evalItemsTagged_topBar0_foldl
           simp only [hgd', Bool.false_eq_true, ↓reduceIte, List.cons_append, List.nil_append,
             List.foldl_cons, Bool.not_false]
           let slVal := ((evalInt (iterListEnv (cutThreadEnv cuts L cid t) []) M₀ sl).getD (0 : ℤ)).toNat
-          let acc1 := acc ++ [({ issuerTid := t, path := [place], iters := [], isCopy := false },
+          let acc1 := acc ++ [({ issuerTid := t, path := [place], iters := [], isCopy := false, releasing := false },
             .contrib (copyObjId (2 * slVal)) 1, (0 : ℤ))]
           obtain ⟨idx, hge, h1, h2⟩ := (ih hsk acc1 cnts).1 barIdx bp gb hget hgb
           exact ⟨idx, by simp [acc1] at hge; omega, h1, h2⟩
@@ -4219,7 +4219,7 @@ private theorem evalItemsTagged_topBar0_foldl
           simp only [DlfSummary.evalItemsTagged]; split_ifs <;> simp
         intro barIdx bp gb hget hgb
         simp only [hstep]; exact (ih hsk acc cnts).1 barIdx bp gb hget hgb
-      | mbarArrive b c tx =>
+      | mbarArrive b c tx rel =>
         simp only [topBar0SkelPlaced] at hsk
         intro barIdx bp gb hget hgb
         simp only [DlfSummary.evalItemsTagged]
@@ -4232,7 +4232,7 @@ private theorem evalItemsTagged_topBar0_foldl
             List.foldl_cons, Bool.not_false]
           let amt := ((evalInt (iterListEnv (cutThreadEnv cuts L cid t) []) M₀ c).getD (1 : ℤ)).toNat
           let nv := (evalInt (iterListEnv (cutThreadEnv cuts L cid t) []) M₀ num).getD (0 : ℤ)
-          let acc1 := acc ++ [({ issuerTid := t, path := [place], iters := [], isCopy := false },
+          let acc1 := acc ++ [({ issuerTid := t, path := [place], iters := [], isCopy := false, releasing := rel },
             .contrib (mbarObjId b) (max 1 amt), nv)]
           obtain ⟨idx, hge, h1, h2⟩ := (ih hsk acc1 cnts).1 barIdx bp gb hget hgb
           exact ⟨idx, by simp [acc1] at hge; omega, h1, h2⟩
@@ -4264,7 +4264,7 @@ private theorem evalItemsTagged_topBar0_foldl
             Bool.eq_false_iff.mpr hgd
           simp only [hgd', Bool.false_eq_true, ↓reduceIte, List.cons_append, List.nil_append,
             List.foldl_cons, Bool.not_false]
-          let acc1 := acc ++ [({ issuerTid := t, path := [place], iters := [], isCopy := false },
+          let acc1 := acc ++ [({ issuerTid := t, path := [place], iters := [], isCopy := false, releasing := false },
             .contrib (copyObjId site) 1, (0 : ℤ))]
           obtain ⟨idx, hge, h1, h2⟩ := (ih hsk acc1 cnts).1 barIdx bp gb hget hgb
           exact ⟨idx, by simp [acc1] at hge; omega, h1, h2⟩
@@ -4280,7 +4280,7 @@ private theorem evalItemsTagged_topBar0_foldl
           simp only [hgd', Bool.false_eq_true, ↓reduceIte, List.cons_append, List.nil_append,
             List.foldl_cons, Bool.not_false]
           let slVal := ((evalInt (iterListEnv (cutThreadEnv cuts L cid t) []) M₀ sl).getD (0 : ℤ)).toNat
-          let acc1 := acc ++ [({ issuerTid := t, path := [place], iters := [], isCopy := false },
+          let acc1 := acc ++ [({ issuerTid := t, path := [place], iters := [], isCopy := false, releasing := false },
             .contrib (copyObjId (2 * slVal)) 1, (0 : ℤ))]
           obtain ⟨idx, hge, h1, h2⟩ := (ih hsk acc1 cnts).1 barIdx bp gb hget hgb
           exact ⟨idx, by simp [acc1] at hge; omega, h1, h2⟩
@@ -4309,7 +4309,7 @@ private theorem evalItemsTagged_topBar0_foldl
 theorem syncBefore_of_topBar0 {S : DrfSummary} {L : Launch 𝕜} {cid : Dim3} {M₀ : Mem 𝕜} {cuts : CutVal}
     {a₁ a₂ : SharedAccessSummary} {t₁ t₂ : Nat} {it₁ it₂ : List (Nat × Nat)}
     {grp₁ grp₂ : SyncGroupSummary} {sk₁ sk₂ : List (Nat × SymTerm)} {barIdx bp₁ bp₂ : Nat} {gb : SymTerm}
-    (he₁ : a₁.engine = false)
+    (he₁ : a₁.engine = false) (hpr : a₁.async = true ∨ a₂.async = false)
     (ht₁ : t₁ < S.sync.ntid) (ht₂ : t₂ < S.sync.ntid)
     (hfind₁ : S.sync.groups.find? (fun g => g.threads.contains t₁) = some grp₁)
     (hfind₂ : S.sync.groups.find? (fun g => g.threads.contains t₂) = some grp₂)
@@ -4349,7 +4349,7 @@ theorem syncBefore_of_topBar0 {S : DrfSummary} {L : Launch 𝕜} {cid : Dim3} {M
               · exact ih hsk' x hx'
             | succ _ => simp [topBar0SkelPlaced] at h
           | warpCollective _ _ | cpIssue _ _ | cpWait _
-          | mbarArrive _ _ _ | mbarExpectTx _ _ | mbarWaitParity _ _ | tmaLoad _ _ | tmaLoadAt _ _ _ =>
+          | mbarArrive _ _ _ _ | mbarExpectTx _ _ | mbarWaitParity _ _ | tmaLoad _ _ | tmaLoadAt _ _ _ =>
             exact ih h x hx
           | _ => simp [topBar0SkelPlaced] at h
         | loop _ _ _ _ _ _ bd =>
@@ -4375,10 +4375,11 @@ theorem syncBefore_of_topBar0 {S : DrfSummary} {L : Launch 𝕜} {cid : Dim3} {M
         cases pred x.2 <;> simp [ihx]
     rw [hfl (sk₁.take barIdx) (fun g => evalInt (cutThreadEnv cuts L cid 0) M₀ g == some 1),
         hfl (sk₂.take barIdx) (fun g => evalInt (cutThreadEnv cuts L cid 0) M₀ g == some 1), hpfx]
-  exact DrfSummary.syncBefore_of_tagged_one_hop hcta₁ hc₁
+  exact DrfSummary.syncBefore_of_tagged_one_hop hcta₁ hc₁ rfl
     ⟨rfl, by simp [he₁, hpos₁]⟩
     hcta₂ hw₂ (Or.inr rfl) ⟨rfl, rfl, hpos₂⟩
-    (by simp [hreq]) hE hN hG1
+    (by simp [hreq]) hE (Or.inl (by simp [hreq]))
+    (fun ha₁ ha₂ => by rcases hpr with h | h <;> simp_all)
 
 /-! ### 3C. `cp.async` Tagged Action Lookup (`cpIssue` & `cpWait` 1-Hop and 2-Hop) -/
 
@@ -4614,7 +4615,7 @@ private theorem evalItemsTagged_topCpWait_before_bar0
               ({ issuerTid := t, path := [place], iters := [], isCopy := false },
                 .waitParity (copyObjId (2 * grVal + 1)) 0, (0 : ℤ), false) ::
                 (DlfSummary.evalItemsTagged t (cutThreadEnv cuts L cid t) M₀ [] [] rest).1 := by
-            simp [DlfSummary.evalItemsTagged, hiter, hne, grVal]
+            simp [DlfSummary.evalItemsTagged, SyncOpSym.ctaReleasing, hiter, hne, grVal]
           refine ⟨acc.length, idxB, le_refl _, by simp [acc1] at hgeB; omega, ?_, ?_⟩
           · rw [hstep]; simp only [List.foldl_cons, Bool.not_false, ↓reduceIte]
             change (List.foldl _ (acc1, cnts) _).1[acc.length]? = _
@@ -4668,9 +4669,9 @@ private theorem evalItemsTagged_topCpWait_before_bar0
                     (fun p => evalInt (cutThreadEnv cuts L cid 0) M₀ p.2 == some 1) := by
                 simp [List.take_succ_cons, List.filter_cons, hgd0_1]
               refine ⟨idxW, idxB, by simp [acc1] at hgeW; omega, hlt, ?_, ?_⟩
-              · simp only [DlfSummary.evalItemsTagged, hne, Bool.false_eq_true, ↓reduceIte,
+              · simp only [DlfSummary.evalItemsTagged, SyncOpSym.ctaReleasing, hne, Bool.false_eq_true, ↓reduceIte,
                   List.cons_append, List.nil_append, List.foldl_cons, Bool.not_true]; exact hW
-              · simp only [DlfSummary.evalItemsTagged, hne, Bool.false_eq_true, ↓reduceIte,
+              · simp only [DlfSummary.evalItemsTagged, SyncOpSym.ctaReleasing, hne, Bool.false_eq_true, ↓reduceIte,
                   List.cons_append, List.nil_append, List.foldl_cons, Bool.not_true]
                 rw [htake]; simp only [List.length_cons]
                 have hreq : (cnts1.lookup (barObjId 0)).getD 0 + ((skRest.take bi').filter (fun p => evalInt (cutThreadEnv cuts L cid 0) M₀ p.2 == some 1)).length =
@@ -4709,7 +4710,7 @@ private theorem evalItemsTagged_topCpWait_before_bar0
         · have hgd' : (evalInt (iterListEnv (cutThreadEnv cuts L cid t) []) M₀ g != some 1) = false :=
             Bool.eq_false_iff.mpr hgd
           let slV := ((evalInt (iterListEnv (cutThreadEnv cuts L cid t) []) M₀ sl).getD (0 : ℤ)).toNat
-          let acc1 := acc ++ [({ issuerTid := t, path := [place], iters := [], isCopy := false },
+          let acc1 := acc ++ [({ issuerTid := t, path := [place], iters := [], isCopy := false, releasing := false },
             .contrib (copyObjId (2 * slV)) 1, (0 : ℤ))]
           obtain ⟨idxW, idxB, hgeW, hlt, hW, hB⟩ := ih hsk hwb hget hgb hgw acc1 cnts
           refine ⟨idxW, idxB, by simp [acc1] at hgeW; omega, hlt, ?_, ?_⟩
@@ -4725,7 +4726,7 @@ private theorem evalItemsTagged_topCpWait_before_bar0
             (DlfSummary.evalItemsTagged t (cutThreadEnv cuts L cid t) M₀ [] [] rest).1 := by
           simp only [DlfSummary.evalItemsTagged]; split_ifs <;> simp
         simp only [hstep]; exact ih hsk hwb hget hgb hgw acc cnts
-      | mbarArrive b c tx =>
+      | mbarArrive b c tx rel =>
         simp only [topBar0SkelPlaced] at hsk
         simp only [hasTopCpWaitBeforeBar0] at hwb
         by_cases hgd : (evalInt (iterListEnv (cutThreadEnv cuts L cid t) []) M₀ g != some 1) = true
@@ -4735,7 +4736,7 @@ private theorem evalItemsTagged_topCpWait_before_bar0
             Bool.eq_false_iff.mpr hgd
           let amt := ((evalInt (iterListEnv (cutThreadEnv cuts L cid t) []) M₀ c).getD (1 : ℤ)).toNat
           let nv := (evalInt (iterListEnv (cutThreadEnv cuts L cid t) []) M₀ num).getD (0 : ℤ)
-          let acc1 := acc ++ [({ issuerTid := t, path := [place], iters := [], isCopy := false },
+          let acc1 := acc ++ [({ issuerTid := t, path := [place], iters := [], isCopy := false, releasing := rel },
             .contrib (mbarObjId b) (max 1 amt), nv)]
           obtain ⟨idxW, idxB, hgeW, hlt, hW, hB⟩ := ih hsk hwb hget hgb hgw acc1 cnts
           refine ⟨idxW, idxB, by simp [acc1] at hgeW; omega, hlt, ?_, ?_⟩
@@ -4769,7 +4770,7 @@ private theorem evalItemsTagged_topCpWait_before_bar0
           exact ih hsk hwb hget hgb hgw acc cnts
         · have hgd' : (evalInt (iterListEnv (cutThreadEnv cuts L cid t) []) M₀ g != some 1) = false :=
             Bool.eq_false_iff.mpr hgd
-          let acc1 := acc ++ [({ issuerTid := t, path := [place], iters := [], isCopy := false },
+          let acc1 := acc ++ [({ issuerTid := t, path := [place], iters := [], isCopy := false, releasing := false },
             .contrib (copyObjId site) 1, (0 : ℤ))]
           obtain ⟨idxW, idxB, hgeW, hlt, hW, hB⟩ := ih hsk hwb hget hgb hgw acc1 cnts
           refine ⟨idxW, idxB, by simp [acc1] at hgeW; omega, hlt, ?_, ?_⟩
@@ -4786,7 +4787,7 @@ private theorem evalItemsTagged_topCpWait_before_bar0
         · have hgd' : (evalInt (iterListEnv (cutThreadEnv cuts L cid t) []) M₀ g != some 1) = false :=
             Bool.eq_false_iff.mpr hgd
           let slVal := ((evalInt (iterListEnv (cutThreadEnv cuts L cid t) []) M₀ sl).getD (0 : ℤ)).toNat
-          let acc1 := acc ++ [({ issuerTid := t, path := [place], iters := [], isCopy := false },
+          let acc1 := acc ++ [({ issuerTid := t, path := [place], iters := [], isCopy := false, releasing := false },
             .contrib (copyObjId (2 * slVal)) 1, (0 : ℤ))]
           obtain ⟨idxW, idxB, hgeW, hlt, hW, hB⟩ := ih hsk hwb hget hgb hgw acc1 cnts
           refine ⟨idxW, idxB, by simp [acc1] at hgeW; omega, hlt, ?_, ?_⟩
@@ -4821,7 +4822,7 @@ theorem syncBefore_of_cpTopBar0 {S : DrfSummary} {L : Launch 𝕜} {cid : Dim3} 
     {a₁ a₂ : SharedAccessSummary} {t₁ t₂ : Nat} {it₁ it₂ : List (Nat × Nat)}
     {grp₁ grp₂ : SyncGroupSummary} {sk₁ sk₂ : List (Nat × SymTerm)}
     {siteIss pIss pWt barIdx bp₁ bp₂ : Nat} {gIss gWt sl numIss gb : SymTerm}
-    (he₁ : a₁.engine = true) (hp₁ : a₁.syncPath = [pIss]) (hit₁ : it₁ = [])
+    (he₁ : a₁.engine = true) (hpr : a₁.async = true ∨ a₂.async = false) (hp₁ : a₁.syncPath = [pIss]) (hit₁ : it₁ = [])
     (ht₁ : t₁ < S.sync.ntid) (ht₂ : t₂ < S.sync.ntid)
     (hfind₁ : S.sync.groups.find? (fun g => g.threads.contains t₁) = some grp₁)
     (hfind₂ : S.sync.groups.find? (fun g => g.threads.contains t₂) = some grp₂)
@@ -4861,7 +4862,7 @@ theorem syncBefore_of_cpTopBar0 {S : DrfSummary} {L : Launch 𝕜} {cid : Dim3} 
               rcases List.mem_cons.mp hx with rfl | hx'; exact hc.1; exact ih hsk' x hx'
             | succ _ => simp [topBar0SkelPlaced] at h
           | warpCollective _ _ | cpIssue _ _ | cpWait _
-          | mbarArrive _ _ _ | mbarExpectTx _ _ | mbarWaitParity _ _ | tmaLoad _ _ | tmaLoadAt _ _ _ =>
+          | mbarArrive _ _ _ _ | mbarExpectTx _ _ | mbarWaitParity _ _ | tmaLoad _ _ | tmaLoadAt _ _ _ =>
             exact ih h x hx
           | _ => simp [topBar0SkelPlaced] at h
         | loop _ _ _ _ _ _ bd =>
@@ -4888,10 +4889,11 @@ theorem syncBefore_of_cpTopBar0 {S : DrfSummary} {L : Launch 𝕜} {cid : Dim3} 
     rw [hfl (sk₁.take barIdx) (fun g => evalInt (cutThreadEnv cuts L cid 0) M₀ g == some 1),
         hfl (sk₂.take barIdx) (fun g => evalInt (cutThreadEnv cuts L cid 0) M₀ g == some 1), hpfx]
   exact DrfSummary.syncBefore_of_tagged_two_hops
-    htidC (idx₁ := 1) rfl ⟨rfl, by simp [he₁, hp₁, hit₁]⟩
-    hcta₁ hW (Or.inl ⟨0, rfl⟩) hB (Nat.le_of_lt hltWB)
+    htidC (idx₁ := 1) rfl rfl ⟨rfl, by simp [he₁, hp₁, hit₁]⟩
+    hcta₁ hW rfl (Or.inl ⟨0, rfl⟩) hB rfl (Nat.le_of_lt hltWB)
     hcta₂ hw₂ (Or.inr rfl) ⟨rfl, rfl, hpos₂⟩
-    (le_refl 0) (by simp [hreq]) hE hN hG1
+    (le_refl 0) (by simp [hreq]) hE (Or.inl rfl) (Or.inl (by simp [hreq]))
+    (fun ha₁ ha₂ => by rcases hpr with h | h <;> simp_all)
 
 /-! ## 4. General `TrackedPairRule` Checker & `DrfSummary.trackedSharedDRF_of_rules` -/
 
@@ -5069,7 +5071,7 @@ theorem guardPrefixEq_sound {n : Nat} {sk₁ sk₂ : List (Nat × SymTerm)}
 
 /-- Check top-level `bar.sync 0` separation (`a₁ → a₂` at `barIdx`). -/
 def checkTopBar0Rule (S : DrfSummary) (a₁ a₂ : SharedAccessSummary) (barIdx : Nat) : Bool :=
-  !a₁.engine &&
+  !a₁.engine && (a₁.async || !a₂.async) &&
   match S.sync.groups[a₁.group]?, S.sync.groups[a₂.group]? with
   | some grp₁, some grp₂ =>
     match topBar0SkelPlaced S.sync.ntid grp₁.items, topBar0SkelPlaced S.sync.ntid grp₂.items with
@@ -5100,8 +5102,8 @@ theorem syncBefore_of_checkTopBar0Rule {S : DrfSummary} {L : Launch 𝕜} {cid :
   obtain ⟨ht₁, grp₁, hg₁, hfind₁⟩ := find?_group_of_active hpart ha₁ hocc₁
   obtain ⟨ht₂, grp₂, hg₂, hfind₂⟩ := find?_group_of_active hpart ha₂ hocc₂
   unfold checkTopBar0Rule at hchk
-  simp only [Bool.and_eq_true, Bool.not_eq_true', hg₁, hg₂] at hchk
-  obtain ⟨he₁, hchk⟩ := hchk
+  simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', hg₁, hg₂] at hchk
+  obtain ⟨⟨he₁, hpr⟩, hchk⟩ := hchk
   cases hsk₁ : topBar0SkelPlaced S.sync.ntid grp₁.items with
   | none => rw [hsk₁] at hchk; cases hchk
   | some sk₁ =>
@@ -5131,7 +5133,7 @@ theorem syncBefore_of_checkTopBar0Rule {S : DrfSummary} {L : Launch 𝕜} {cid :
                 unfold evalInt; rw [hocc₂.2.2.2]
               have := evalInt_guardImplies h2 ha2
               rwa [evalInt_uniform_access_to_thread (t₂ := 0) huni] at this
-          exact syncBefore_of_topBar0 he₁ ht₁ ht₂ hfind₁ hfind₂ hsk₁ hsk₂ hget₁ hget₂
+          exact syncBefore_of_topBar0 he₁ hpr ht₁ ht₂ hfind₁ hfind₂ hsk₁ hsk₂ hget₁ hget₂
             (guardPrefixEq_sound hpfx) hgb0 (checkSyncPathLeBar_sound hle) (checkBarLtSyncPath_sound hlt)
             (dynamicCopyWg_false_of_checkGroupPartition hpart) hE hN hG1
 
@@ -5192,15 +5194,15 @@ private theorem mem_evalItemsTagged_top_op {t : Nat} {env : Var → Option (Val 
       SyncItemSummary.op site place g op num ∈ items →
       evalInt env M₀ g = some 1 →
       let nv := (evalInt env M₀ num).getD 0
-      let tag : SyncActTag := { issuerTid := t, path := [place], iters := [], isCopy := false }
-      let ctag : SyncActTag := { tag with isCopy := true }
+      let tag : SyncActTag := { issuerTid := t, path := [place], iters := [], isCopy := false, releasing := op.ctaReleasing }
+      let ctag : SyncActTag := { issuerTid := t, path := [place], iters := [], isCopy := true, releasing := true }
       match op with
       | .barSyncAt id _ =>
         (tag, .contrib (barObjId id) 1, nv, false) ∈ (DlfSummary.evalItemsTagged t env M₀ [] [] items).1 ∧
         (tag, .waitRound (barObjId id), nv, false) ∈ (DlfSummary.evalItemsTagged t env M₀ [] [] items).1
       | .barArrive id _ =>
         (tag, .contrib (barObjId id) 1, nv, false) ∈ (DlfSummary.evalItemsTagged t env M₀ [] [] items).1
-      | .mbarArrive b c _ =>
+      | .mbarArrive b c _ _ =>
         let amt := ((evalInt env M₀ c).getD 1).toNat
         (tag, .contrib (mbarObjId b) (max 1 amt), nv, false) ∈ (DlfSummary.evalItemsTagged t env M₀ [] [] items).1
       | .mbarWaitParity b par =>
@@ -5233,7 +5235,7 @@ private theorem mem_evalItemsTagged_top_op {t : Nat} {env : Var → Option (Val 
         cases hd <;> (unfold DlfSummary.evalItemsTagged; exact List.mem_append_right _ hx)
       cases op with
       | barSyncAt _ _ => exact ⟨h1 _ hih.1, h1 _ hih.2⟩
-      | barArrive _ _ | mbarArrive _ _ _ | mbarWaitParity _ _ => exact h1 _ hih
+      | barArrive _ _ | mbarArrive _ _ _ _ | mbarWaitParity _ _ => exact h1 _ hih
       | tmaLoad _ _ | tmaLoadAt _ _ _ => exact h2 _ hih
       | _ => trivial
 
@@ -5246,7 +5248,7 @@ def topOpContribObj? (a₁ : SharedAccessSummary) (item : SyncItemSummary) : Opt
         match op with
         | .barSyncAt id _ => some (barObjId id, g, num)
         | .barArrive id _ => some (barObjId id, g, num)
-        | .mbarArrive b _ _ => some (mbarObjId b, g, num)
+        | .mbarArrive b _ _ rel => if rel then some (mbarObjId b, g, num) else none
         | _ => none
       else none
     else if a₁.iters.isEmpty && a₁.syncPath == [place] then
@@ -5270,15 +5272,13 @@ def topOpWaitObj? (a₂ : SharedAccessSummary) (item : SyncItemSummary) : Option
   | .loop .. => none
 
 def checkNumLeUniform (n₁ n₂ : SymTerm) : Bool :=
-  isUniformTerm n₁ && isUniformTerm n₂ &&
-  (symTermEq n₁ n₂ ||
-    match n₁, n₂ with
-    | .const c₁, .const c₂ => decide (c₁ ≤ c₂)
-    | _, _ => false)
+  isUniformTerm n₁ && isUniformTerm n₂ && symTermEq n₁ n₂
 
-/-- General 1-hop `SyncModel.Before` checker for top-level explicit-numbered barriers, mbarriers,
-and TMA loads (`barSyncAt`, `barArrive`, `mbarArrive`, `tmaLoad`, `tmaLoadAt` → `barSyncAt`, `mbarWaitParity`). -/
+/-- General 1-hop `SyncModel.BeforeWhen` checker for top-level explicit-numbered barriers, mbarriers,
+and TMA loads (`barSyncAt`, `barArrive`, releasing `mbarArrive`, `tmaLoad`, `tmaLoadAt` → `barSyncAt`,
+`mbarWaitParity`) at equal phase/round. -/
 def checkTopExplicitOneHop (S : DrfSummary) (a₁ a₂ : SharedAccessSummary) (srcIdx dstIdx : Nat) : Bool :=
+  (a₁.async || !a₂.async) &&
   match S.sync.groups[a₁.group]?, S.sync.groups[a₂.group]? with
   | some grp₁, some grp₂ =>
     match grp₁.items[srcIdx]?, grp₂.items[dstIdx]? with
@@ -5314,7 +5314,8 @@ theorem syncBefore_of_checkTopExplicitOneHop {S : DrfSummary} {L : Launch 𝕜} 
   obtain ⟨ht₁, grp₁, hg₁, hfind₁⟩ := find?_group_of_active hpart ha₁ hocc₁
   obtain ⟨ht₂, grp₂, hg₂, hfind₂⟩ := find?_group_of_active hpart ha₂ hocc₂
   unfold checkTopExplicitOneHop at hchk
-  rw [hg₁, hg₂] at hchk; dsimp only at hchk
+  simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', hg₁, hg₂] at hchk
+  obtain ⟨hpr, hchk⟩ := hchk
   cases hit₁ : grp₁.items[srcIdx]? with
   | none => rw [hit₁] at hchk; cases hchk
   | some item₁ =>
@@ -5353,18 +5354,16 @@ theorem syncBefore_of_checkTopExplicitOneHop {S : DrfSummary} {L : Launch 𝕜} 
                 unfold evalInt; rw [hocc₂.2.2.2]
               have := evalInt_guardImplies h2 ha2
               rwa [evalInt_uniform_access_to_thread (t₂ := t₂) hug₂] at this
-          have hnLe : (evalInt (cutThreadEnv cuts L cid t₁) M₀ n₁).getD 0 ≤
+          have hnEq : (evalInt (cutThreadEnv cuts L cid t₁) M₀ n₁).getD 0 =
               (evalInt (cutThreadEnv cuts L cid t₂) M₀ n₂).getD 0 := by
             unfold checkNumLeUniform at hnumLe
-            simp only [Bool.and_eq_true, Bool.or_eq_true] at hnumLe
-            obtain ⟨⟨hun₁, hun₂⟩, hor⟩ := hnumLe
-            rcases hor with heq | hconst
-            · have hne : n₁ = n₂ := (symTermEq_iff _ _).mp heq
-              subst hne
-              rw [evalInt_uniform_thread_congr (t₁ := t₁) (t₂ := t₂) hun₁]
-            · cases n₁ <;> cases n₂ <;> try cases hconst
-              simp only [decide_eq_true_eq] at hconst
-              simpa [evalInt, SymTerm.evalVal] using hconst
+            simp only [Bool.and_eq_true] at hnumLe
+            obtain ⟨⟨hun₁, _⟩, heq⟩ := hnumLe
+            have hne : n₁ = n₂ := (symTermEq_iff _ _).mp heq
+            subst hne
+            rw [evalInt_uniform_thread_congr (t₁ := t₁) (t₂ := t₂) hun₁]
+          have hnLe : (evalInt (cutThreadEnv cuts L cid t₁) M₀ n₁).getD 0 ≤
+              (evalInt (cutThreadEnv cuts L cid t₂) M₀ n₂).getD 0 := le_of_eq hnEq
           -- Extract destination wait event on thread `t₂`
           have hdyn := dynamicCopyWg_false_of_checkGroupPartition hpart
           have hmem₂ : item₂ ∈ grp₂.items := List.mem_of_getElem? hit₂
@@ -5422,24 +5421,30 @@ theorem syncBefore_of_checkTopExplicitOneHop {S : DrfSummary} {L : Launch 𝕜} 
                 have hraw := (mem_evalItemsTagged_top_op (t := t₁) hmem₁ hg₁_t₁).1
                 have hnum := mem_numberRawActsTagged_foldl_nonSym _ [] [] (Or.inr hraw)
                 obtain ⟨idx₁, hidx₁⟩ := List.mem_iff_getElem?.mp hnum
-                exact DrfSummary.syncBefore_of_tagged_one_hop hxs1_eq hidx₁
-                  ⟨rfl, by simp [heng, hlePos]⟩ hxs₂ hidx₂ hwait₂ htag₂ hnLe hE hN hG1
+                exact DrfSummary.syncBefore_of_tagged_one_hop hxs1_eq hidx₁ rfl
+                  ⟨rfl, by simp [heng, hlePos]⟩ hxs₂ hidx₂ hwait₂ htag₂ hnLe hE (Or.inl hnEq)
+                  (fun ha₁ ha₂ => by rcases hpr with h | h <;> simp_all)
               | barArrive id1 _ =>
                 simp only [Option.some.injEq, Prod.mk.injEq] at hc₁
                 obtain ⟨rfl, rfl, rfl⟩ := hc₁
                 have hraw := mem_evalItemsTagged_top_op (t := t₁) hmem₁ hg₁_t₁
                 have hnum := mem_numberRawActsTagged_foldl_nonSym _ [] [] (Or.inr hraw)
                 obtain ⟨idx₁, hidx₁⟩ := List.mem_iff_getElem?.mp hnum
-                exact DrfSummary.syncBefore_of_tagged_one_hop hxs1_eq hidx₁
-                  ⟨rfl, by simp [heng, hlePos]⟩ hxs₂ hidx₂ hwait₂ htag₂ hnLe hE hN hG1
-              | mbarArrive b1 c1 tx1 =>
-                simp only [Option.some.injEq, Prod.mk.injEq] at hc₁
-                obtain ⟨rfl, rfl, rfl⟩ := hc₁
-                have hraw := mem_evalItemsTagged_top_op (t := t₁) hmem₁ hg₁_t₁
-                have hnum := mem_numberRawActsTagged_foldl_nonSym _ [] [] (Or.inr hraw)
-                obtain ⟨idx₁, hidx₁⟩ := List.mem_iff_getElem?.mp hnum
-                exact DrfSummary.syncBefore_of_tagged_one_hop hxs1_eq hidx₁
-                  ⟨rfl, by simp [heng, hlePos]⟩ hxs₂ hidx₂ hwait₂ htag₂ hnLe hE hN hG1
+                exact DrfSummary.syncBefore_of_tagged_one_hop hxs1_eq hidx₁ rfl
+                  ⟨rfl, by simp [heng, hlePos]⟩ hxs₂ hidx₂ hwait₂ htag₂ hnLe hE (Or.inl hnEq)
+                  (fun ha₁ ha₂ => by rcases hpr with h | h <;> simp_all)
+              | mbarArrive b1 c1 tx1 rel1 =>
+                cases rel1 with
+                | false => simp at hc₁
+                | true =>
+                  simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hc₁
+                  obtain ⟨rfl, rfl, rfl⟩ := hc₁
+                  have hraw := mem_evalItemsTagged_top_op (t := t₁) hmem₁ hg₁_t₁
+                  have hnum := mem_numberRawActsTagged_foldl_nonSym _ [] [] (Or.inr hraw)
+                  obtain ⟨idx₁, hidx₁⟩ := List.mem_iff_getElem?.mp hnum
+                  exact DrfSummary.syncBefore_of_tagged_one_hop hxs1_eq hidx₁ rfl
+                    ⟨rfl, by simp [heng, hlePos]⟩ hxs₂ hidx₂ hwait₂ htag₂ hnLe hE (Or.inl hnEq)
+                    (fun ha₁ ha₂ => by rcases hpr with h | h <;> simp_all)
               | _ => simp at hc₁
             | true =>
               simp only [heng, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hc₁
@@ -5453,20 +5458,22 @@ theorem syncBefore_of_checkTopExplicitOneHop {S : DrfSummary} {L : Launch 𝕜} 
                 obtain ⟨rfl, rfl, rfl⟩ := hc₁
                 have hcp := mem_evalItemsTagged_top_op (t := t₁) hmem₁ hg₁_t₁
                 obtain ⟨tidC, htidC⟩ := allEvaluatedThreadsTagged_copy_mem S.sync L cid M₀ cuts hdyn ht₁ hfind₁ hcp
-                exact DrfSummary.syncBefore_of_tagged_one_hop htidC (idx₁ := 1) rfl
-                  ⟨rfl, by simp [heng, hspEq, hit1Nil]⟩ hxs₂ hidx₂ hwait₂ htag₂ hnLe hE hN hG1
+                exact DrfSummary.syncBefore_of_tagged_one_hop htidC (idx₁ := 1) rfl rfl
+                  ⟨rfl, by simp [heng, hspEq, hit1Nil]⟩ hxs₂ hidx₂ hwait₂ htag₂ hnLe hE (Or.inl hnEq)
+                  (fun ha₁ ha₂ => by rcases hpr with h | h <;> simp_all)
               | tmaLoadAt b1 sl1 bt1 =>
                 simp only [Option.some.injEq, Prod.mk.injEq] at hc₁
                 obtain ⟨rfl, rfl, rfl⟩ := hc₁
                 have hcp := mem_evalItemsTagged_top_op (t := t₁) hmem₁ hg₁_t₁
                 obtain ⟨tidC, htidC⟩ := allEvaluatedThreadsTagged_copy_mem S.sync L cid M₀ cuts hdyn ht₁ hfind₁ hcp
-                exact DrfSummary.syncBefore_of_tagged_one_hop htidC (idx₁ := 1) rfl
-                  ⟨rfl, by simp [heng, hspEq, hit1Nil]⟩ hxs₂ hidx₂ hwait₂ htag₂ hnLe hE hN hG1
+                exact DrfSummary.syncBefore_of_tagged_one_hop htidC (idx₁ := 1) rfl rfl
+                  ⟨rfl, by simp [heng, hspEq, hit1Nil]⟩ hxs₂ hidx₂ hwait₂ htag₂ hnLe hE (Or.inl hnEq)
+                  (fun ha₁ ha₂ => by rcases hpr with h | h <;> simp_all)
               | _ => simp at hc₁
 
 /-- Check 2-hop top-level `cpIssue` → top-level `cpWait` → top-level `bar.sync 0` (`a₁ → a₂`). -/
 def checkCpTopBar0Rule (S : DrfSummary) (a₁ a₂ : SharedAccessSummary) (barIdx : Nat) : Bool :=
-  a₁.engine && a₁.iters.isEmpty &&
+  a₁.engine && a₁.iters.isEmpty && (a₁.async || !a₂.async) &&
   match a₁.syncPath, S.sync.groups[a₁.group]?, S.sync.groups[a₂.group]? with
   | [pIss], some grp₁, some grp₂ =>
     match topBar0SkelPlaced S.sync.ntid grp₁.items, topBar0SkelPlaced S.sync.ntid grp₂.items with
@@ -5517,8 +5524,8 @@ theorem syncBefore_of_checkCpTopBar0Rule {S : DrfSummary} {L : Launch 𝕜} {cid
   obtain ⟨ht₁, grp₁, hg₁, hfind₁⟩ := find?_group_of_active hpart ha₁ hocc₁
   obtain ⟨ht₂, grp₂, hg₂, hfind₂⟩ := find?_group_of_active hpart ha₂ hocc₂
   unfold checkCpTopBar0Rule at hchk
-  simp only [Bool.and_eq_true, List.isEmpty_iff, hg₁, hg₂] at hchk
-  obtain ⟨⟨he₁, hitEmpty⟩, hchk⟩ := hchk
+  simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', List.isEmpty_iff, hg₁, hg₂] at hchk
+  obtain ⟨⟨⟨he₁, hitEmpty⟩, hpr⟩, hchk⟩ := hchk
   have hit₁ : it₁ = [] := by
     have hmap := hocc₁.2.2.1.1; rw [hitEmpty] at hmap; cases it₁ with | nil => rfl | cons _ _ => cases hmap
   cases hsp₁ : a₁.syncPath with
@@ -5580,7 +5587,7 @@ theorem syncBefore_of_checkCpTopBar0Rule {S : DrfSummary} {L : Launch 𝕜} {cid
                             unfold evalInt; rw [hocc₂.2.2.2]
                           have := evalInt_guardImplies h2 ha2
                           rwa [evalInt_uniform_access_to_thread (t₂ := 0) huni] at this
-                      exact syncBefore_of_cpTopBar0 he₁ hsp₁ hit₁ ht₁ ht₂ hfind₁ hfind₂ hsk₁ hsk₂
+                      exact syncBefore_of_cpTopBar0 he₁ hpr hsp₁ hit₁ ht₁ ht₂ hfind₁ hfind₂ hsk₁ hsk₂
                         hitemMem hwb hget₁ hget₂ (guardPrefixEq_sound hpfx) hgIss hgWt hgb0
                         (checkBarLtSyncPath_sound hlt) (dynamicCopyWg_false_of_checkGroupPartition hpart) hE hN hG1
                     | _ => cases hwOk
@@ -5825,7 +5832,7 @@ def checkPureTidModDiff (ntid m : Nat) (a₁ a₂ : SharedAccessSummary) : Bool 
 loop iterations (so `a₁.engine = false` alone suffices via `DrfSummary.syncBefore_of_progOrder`,
 even when `a₂.engine = true`). -/
 def checkStaticProgBefore (a₁ a₂ : SharedAccessSummary) : Bool :=
-  !a₁.engine && (a₁.group == a₂.group) &&
+  !a₁.engine && (a₁.async || !a₂.async) && (a₁.group == a₂.group) &&
   match a₁.syncPath, a₂.syncPath with
   | [p₁], [p₂] => decide (p₁ < p₂) || (p₁ == p₂ && decide (a₁.syncOrder < a₂.syncOrder))
   | [lp₁, _], [lp₂, _] => decide (lp₁ < lp₂)
@@ -5838,8 +5845,10 @@ theorem syncBefore_of_checkStaticProgBefore {S : DrfSummary} {L : Launch 𝕜} {
     (hchk : checkStaticProgBefore a₁ a₂ = true) :
     S.SyncBefore L cid M₀ cuts a₁ t it₁ a₂ t it₂ := by
   unfold checkStaticProgBefore at hchk
-  simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hchk
-  obtain ⟨⟨he₁, hg⟩, hbody⟩ := hchk
+  simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', beq_iff_eq] at hchk
+  obtain ⟨⟨⟨he₁, hpr⟩, hg⟩, hbody⟩ := hchk
+  have hf : a₁.async = false → a₂.async = true → S.HasProxyFenceBetween L cid M₀ cuts a₁ t it₁ a₂ it₂ :=
+    fun ha₁ ha₂ => by rcases hpr with h | h <;> simp_all
   cases hsp1 : a₁.syncPath with
   | nil => rw [hsp1] at hbody; cases hbody
   | cons x₁ r₁ =>
@@ -5853,11 +5862,11 @@ theorem syncBefore_of_checkStaticProgBefore {S : DrfSummary} {L : Launch 𝕜} {
           rw [hsp1, hsp2] at hbody
           simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hbody
           rcases hbody with hlt | ⟨rfl, ho⟩
-          · exact DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hlt]))
-          · exact DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inr ⟨by simp [programPosCmp, hsp1, hsp2], ho⟩)
+          · exact DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hlt])) hf
+          · exact DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inr ⟨by simp [programPosCmp, hsp1, hsp2], ho⟩) hf
         | cons y₂ r₂' =>
           rw [hsp1, hsp2] at hbody; simp only [decide_eq_true_eq] at hbody
-          exact DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hbody]))
+          exact DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hbody])) hf
     | cons y₁ r₁' =>
       cases hsp2 : a₂.syncPath with
       | nil => rw [hsp1, hsp2] at hbody; cases r₁' <;> cases hbody
@@ -5865,7 +5874,7 @@ theorem syncBefore_of_checkStaticProgBefore {S : DrfSummary} {L : Launch 𝕜} {
         cases r₂ with
         | nil =>
           rw [hsp1, hsp2] at hbody; simp only [decide_eq_true_eq] at hbody
-          exact DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hbody]))
+          exact DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hbody])) hf
         | cons y₂ r₂' =>
           cases r₁' with
           | cons _ _ => rw [hsp1, hsp2] at hbody; cases hbody
@@ -5874,7 +5883,7 @@ theorem syncBefore_of_checkStaticProgBefore {S : DrfSummary} {L : Launch 𝕜} {
             | cons _ _ => rw [hsp1, hsp2] at hbody; cases hbody
             | nil =>
               rw [hsp1, hsp2] at hbody; simp only [decide_eq_true_eq] at hbody
-              exact DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hbody]))
+              exact DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hbody])) hf
 
 /-- Check same-thread static synchronous program order comparability (`a₁.engine = false ∧ a₂.engine = false`),
 strict one-way static program order (`checkStaticProgBefore` where only the earlier access needs `engine = false`),
@@ -5883,7 +5892,7 @@ def checkStaticProgOrder (sameIdx : Bool) (a₁ a₂ : SharedAccessSummary) : Bo
   if sameIdx && a₁.iters.isEmpty && (a₁.parts == 1) then true
   else if !sameIdx && (checkStaticProgBefore a₁ a₂ || checkStaticProgBefore a₂ a₁) then true
   else
-  !a₁.engine && !a₂.engine && (a₁.group == a₂.group) && (a₁.parts == 1) && (a₂.parts == 1) &&
+  !a₁.engine && !a₂.engine && !a₁.async && !a₂.async && (a₁.group == a₂.group) && (a₁.parts == 1) && (a₂.parts == 1) &&
   if sameIdx then
     (match a₁.iters, a₁.syncPath with
      | [(0, _)], [_, _] => true
@@ -5926,7 +5935,11 @@ theorem syncHbOrdered_of_progOrder {S : DrfSummary} {L : Launch 𝕜} {cid : Dim
     · exact Or.inr (syncBefore_of_checkStaticProgBefore h21)
   rw [if_neg hdir] at hchk
   simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hchk
-  obtain ⟨⟨⟨⟨⟨he₁, he₂⟩, hg⟩, hp₁⟩, hp₂⟩, hbody⟩ := hchk
+  obtain ⟨⟨⟨⟨⟨⟨⟨he₁, he₂⟩, ha₁F⟩, ha₂F⟩, hg⟩, hp₁⟩, hp₂⟩, hbody⟩ := hchk
+  have hf12 : ∀ {it1 it2}, a₁.async = false → a₂.async = true → S.HasProxyFenceBetween L cid M₀ cuts a₁ t it1 a₂ it2 :=
+    fun _ h => by simp [ha₂F] at h
+  have hf21 : ∀ {it1 it2}, a₂.async = false → a₁.async = true → S.HasProxyFenceBetween L cid M₀ cuts a₂ t it2 a₁ it1 :=
+    fun _ h => by simp [ha₁F] at h
   have hp10 : p₁ = 0 := by have := hocc₁.2.1; omega
   have hp20 : p₂ = 0 := by have := hocc₂.2.1; omega
   subst hp10; subst hp20
@@ -5977,8 +5990,8 @@ theorem syncHbOrdered_of_progOrder {S : DrfSummary} {L : Launch 𝕜} {cid : Dim
                 obtain ⟨k₂, rfl⟩ := hit2
                 have hkne : k₁ ≠ k₂ := fun h => hne (by rw [h])
                 rcases lt_or_gt_of_ne hkne with hlt | hgt
-                · exact Or.inl (DrfSummary.syncBefore_of_progOrder he₁ rfl rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp, hlt])))
-                · exact Or.inr (DrfSummary.syncBefore_of_progOrder he₁ rfl rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp, hgt])))
+                · exact Or.inl (DrfSummary.syncBefore_of_progOrder he₁ rfl rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp, hlt])) hf12)
+                · exact Or.inr (DrfSummary.syncBefore_of_progOrder he₁ rfl rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp, hgt])) hf12)
   · simp only [hij, ↓reduceIte] at hbody
     cases hsp1 : a₁.syncPath with
     | nil => rw [hsp1] at hbody; cases hbody
@@ -5993,19 +6006,19 @@ theorem syncHbOrdered_of_progOrder {S : DrfSummary} {L : Launch 𝕜} {cid : Dim
             rw [hsp1, hsp2] at hbody
             simp only [Bool.or_eq_true, bne_iff_ne] at hbody
             by_cases hlt : x₁ < x₂
-            · exact Or.inl (DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hlt])))
+            · exact Or.inl (DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hlt])) hf12)
             · by_cases hgt : x₂ < x₁
-              · exact Or.inr (DrfSummary.syncBefore_of_progOrder he₂ hg.symm rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hgt])))
+              · exact Or.inr (DrfSummary.syncBefore_of_progOrder he₂ hg.symm rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hgt])) hf21)
               · have hx : x₁ = x₂ := by omega
                 have hord : a₁.syncOrder ≠ a₂.syncOrder := hbody.resolve_left (by omega)
                 rcases lt_or_gt_of_ne hord with ho | ho
-                · exact Or.inl (DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inr ⟨by simp [programPosCmp, hsp1, hsp2, hx], ho⟩))
-                · exact Or.inr (DrfSummary.syncBefore_of_progOrder he₂ hg.symm rfl (Or.inr ⟨by simp [programPosCmp, hsp1, hsp2, hx], ho⟩))
+                · exact Or.inl (DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inr ⟨by simp [programPosCmp, hsp1, hsp2, hx], ho⟩) hf12)
+                · exact Or.inr (DrfSummary.syncBefore_of_progOrder he₂ hg.symm rfl (Or.inr ⟨by simp [programPosCmp, hsp1, hsp2, hx], ho⟩) hf21)
           | cons y₂ r₂' =>
             rw [hsp1, hsp2] at hbody; simp only [bne_iff_ne] at hbody
             rcases lt_or_gt_of_ne hbody with hlt | hgt
-            · exact Or.inl (DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hlt])))
-            · exact Or.inr (DrfSummary.syncBefore_of_progOrder he₂ hg.symm rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hgt])))
+            · exact Or.inl (DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hlt])) hf12)
+            · exact Or.inr (DrfSummary.syncBefore_of_progOrder he₂ hg.symm rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hgt])) hf21)
       | cons y₁ r₁' =>
         cases hsp2 : a₂.syncPath with
         | nil => rw [hsp1, hsp2] at hbody; cases r₁' <;> cases hbody
@@ -6014,8 +6027,8 @@ theorem syncHbOrdered_of_progOrder {S : DrfSummary} {L : Launch 𝕜} {cid : Dim
           | nil =>
             rw [hsp1, hsp2] at hbody; simp only [bne_iff_ne] at hbody
             rcases lt_or_gt_of_ne hbody with hlt | hgt
-            · exact Or.inl (DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hlt])))
-            · exact Or.inr (DrfSummary.syncBefore_of_progOrder he₂ hg.symm rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hgt])))
+            · exact Or.inl (DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hlt])) hf12)
+            · exact Or.inr (DrfSummary.syncBefore_of_progOrder he₂ hg.symm rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hgt])) hf21)
           | cons y₂ r₂' =>
             cases r₁' with
             | cons _ _ => rw [hsp1, hsp2] at hbody; cases hbody
@@ -6026,21 +6039,21 @@ theorem syncHbOrdered_of_progOrder {S : DrfSummary} {L : Launch 𝕜} {cid : Dim
                 rw [hsp1, hsp2] at hbody
                 simp only [Bool.or_eq_true, bne_iff_ne] at hbody
                 by_cases hl : x₁ < x₂
-                · exact Or.inl (DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hl])))
+                · exact Or.inl (DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hl])) hf12)
                 · by_cases hg1 : x₂ < x₁
-                  · exact Or.inr (DrfSummary.syncBefore_of_progOrder he₂ hg.symm rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hg1])))
+                  · exact Or.inr (DrfSummary.syncBefore_of_progOrder he₂ hg.symm rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hg1])) hf21)
                   · have hx : x₁ = x₂ := by omega
                     let k₁ := (it₁.lookup 0).getD 0
                     let k₂ := (it₂.lookup 0).getD 0
                     by_cases hk1 : k₁ < k₂
-                    · exact Or.inl (DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hx, k₁, k₂, hk1])))
+                    · exact Or.inl (DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hx, k₁, k₂, hk1])) hf12)
                     · by_cases hk2 : k₂ < k₁
-                      · exact Or.inr (DrfSummary.syncBefore_of_progOrder he₂ hg.symm rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hx, k₁, k₂, hk2])))
+                      · exact Or.inr (DrfSummary.syncBefore_of_progOrder he₂ hg.symm rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hx, k₁, k₂, hk2])) hf21)
                       · have hk : k₁ = k₂ := by omega
                         by_cases hy1 : y₁ < y₂
-                        · exact Or.inl (DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hx, k₁, k₂, hk, hy1])))
+                        · exact Or.inl (DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hx, k₁, k₂, hk, hy1])) hf12)
                         · by_cases hy2 : y₂ < y₁
-                          · exact Or.inr (DrfSummary.syncBefore_of_progOrder he₂ hg.symm rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hx, k₁, k₂, hk, hy2])))
+                          · exact Or.inr (DrfSummary.syncBefore_of_progOrder he₂ hg.symm rfl (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp1, hsp2, hx, k₁, k₂, hk, hy2])) hf21)
                           · have hy : y₁ = y₂ := by omega
                             have hord : a₁.syncOrder ≠ a₂.syncOrder := by
                               rcases hbody with (h | h) | h
@@ -6048,8 +6061,8 @@ theorem syncHbOrdered_of_progOrder {S : DrfSummary} {L : Launch 𝕜} {cid : Dim
                               · exact absurd hy h
                               · exact h
                             rcases lt_or_gt_of_ne hord with ho | ho
-                            · exact Or.inl (DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inr ⟨by simp [programPosCmp, hsp1, hsp2, hx, k₁, k₂, hk, hy], ho⟩))
-                            · exact Or.inr (DrfSummary.syncBefore_of_progOrder he₂ hg.symm rfl (Or.inr ⟨by simp [programPosCmp, hsp1, hsp2, hx, k₁, k₂, hk, hy], ho⟩))
+                            · exact Or.inl (DrfSummary.syncBefore_of_progOrder he₁ hg rfl (Or.inr ⟨by simp [programPosCmp, hsp1, hsp2, hx, k₁, k₂, hk, hy], ho⟩) hf12)
+                            · exact Or.inr (DrfSummary.syncBefore_of_progOrder he₂ hg.symm rfl (Or.inr ⟨by simp [programPosCmp, hsp1, hsp2, hx, k₁, k₂, hk, hy], ho⟩) hf21)
 
 /-! ### 4B. Soundness of Pure-`tid`, Mod-`m`, Ring-Buffer, and `cp.async` 1-Hop Rules -/
 
@@ -7049,7 +7062,7 @@ private theorem evalInt_mk_and {env : Var → Option (Val 𝕜)} {M₀ : Mem �
 
 /-- Same-thread 1-hop `cp.async`: top-level `cpIssue` → top-level `cpWait` strictly before `a₂`. -/
 def checkCpTopWaitRule (S : DrfSummary) (a₁ a₂ : SharedAccessSummary) : Bool :=
-  a₁.engine && a₁.iters.isEmpty && (a₁.group == a₂.group) &&
+  a₁.engine && a₁.iters.isEmpty && (a₁.group == a₂.group) && (a₁.async || !a₂.async) &&
   match a₁.syncPath, a₂.syncPath, S.sync.groups[a₁.group]? with
   | [pIss], p₂ :: _, some grp =>
     grp.items.any fun item =>
@@ -7077,7 +7090,7 @@ theorem syncBefore_of_checkCpTopWaitRule {S : DrfSummary} {L : Launch 𝕜} {cid
   obtain ⟨ht, grp, hg, hfind⟩ := find?_group_of_active hpart ha₁ hocc₁
   unfold checkCpTopWaitRule at hchk
   simp only [Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq, hg] at hchk
-  obtain ⟨⟨⟨he₁, hitEmpty⟩, _⟩, hchk⟩ := hchk
+  obtain ⟨⟨⟨⟨he₁, hitEmpty⟩, _⟩, hproxy⟩, hchk⟩ := hchk
   have hit₁ : it₁ = [] := by
     have hm := hocc₁.2.2.1.1; rw [hitEmpty] at hm; cases it₁ with | nil => rfl | cons _ _ => cases hm
   cases hsp₁ : a₁.syncPath with
@@ -7123,17 +7136,18 @@ theorem syncBefore_of_checkCpTopWaitRule {S : DrfSummary} {L : Launch 𝕜} {cid
                 obtain ⟨idxW, hidxW⟩ := numberRawActsTagged_mem_nonSym hwRaw
                 have hcta := allEvaluatedThreadsTagged_cta_get S.sync L cid M₀ cuts hdyn ht hfind
                 exact DrfSummary.syncBefore_of_tagged_one_hop
-                  htidC (idx₁ := 1) rfl ⟨rfl, by simp [he₁, hsp₁, hit₁]⟩
+                  htidC (idx₁ := 1) rfl rfl ⟨rfl, by simp [he₁, hsp₁, hit₁]⟩
                   hcta hidxW (Or.inl ⟨0, rfl⟩)
                   ⟨rfl, rfl, by simp [ProgramPosLt, programPosCmp, hsp₂, hplt]⟩
-                  (le_refl 0) hE hN hG1
+                  (le_refl 0) hE (Or.inl rfl)
+                  (fun h₁ h₂ => by simp [h₁, h₂] at hproxy)
               | _ => cases hwOk
           | _ => cases hitemOk
 
 /-- Same-thread 1-hop `cp.async`: top-level `cpIssue` → depth-0 loop `iter = kWt` `cpWait` (with
 ring-buffer disjointness for `k₂ < kWt` or `k₂ = kWt ∧ p₂ ≤ pWt`). -/
 def checkCpTopToLoopRule (S : DrfSummary) (a₁ a₂ : SharedAccessSummary) (kWt P : Nat) : Bool :=
-  a₁.engine && a₁.iters.isEmpty && (a₁.group == a₂.group) && decide (0 < P) &&
+  a₁.engine && a₁.iters.isEmpty && (a₁.group == a₂.group) && (a₁.async || !a₂.async) && decide (0 < P) &&
   match a₁.syncPath, a₂.syncPath, a₂.iters, S.sync.groups[a₁.group]? with
   | [pIss], [lp, p₂], [(0, trips₂)], some grp =>
     noIterVar trips₂ &&
@@ -7177,7 +7191,7 @@ theorem safe_of_checkCpTopToLoopRule {S : DrfSummary} {L : Launch 𝕜} {cid : D
   obtain ⟨ht, grp, hg, hfind⟩ := find?_group_of_active hpart ha₁ hocc₁
   unfold checkCpTopToLoopRule at hchk
   simp only [Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq, decide_eq_true_eq, hg] at hchk
-  obtain ⟨⟨⟨⟨he₁, hitEmpty⟩, _⟩, hPpos⟩, hchk⟩ := hchk
+  obtain ⟨⟨⟨⟨⟨he₁, hitEmpty⟩, _⟩, hproxy⟩, hPpos⟩, hchk⟩ := hchk
   have hit₁ : it₁ = [] := by
     have hm := hocc₁.2.2.1.1; rw [hitEmpty] at hm; cases it₁ with | nil => rfl | cons _ _ => cases hm
   cases hsp₁ : a₁.syncPath with
@@ -7279,9 +7293,10 @@ theorem safe_of_checkCpTopToLoopRule {S : DrfSummary} {L : Launch 𝕜} {cid : D
                                   · simp [ProgramPosLt, programPosCmp, hlt]
                                   · simp [ProgramPosLt, programPosCmp, hplt]
                                 exact DrfSummary.syncBefore_of_tagged_one_hop
-                                  htidC (idx₁ := 1) rfl ⟨rfl, by simp [he₁, hsp₁, hit₁]⟩
+                                  htidC (idx₁ := 1) rfl rfl ⟨rfl, by simp [he₁, hsp₁, hit₁]⟩
                                   hcta hidxW (Or.inl ⟨0, rfl⟩) ⟨rfl, rfl, hpos₂⟩
-                                  (le_refl 0) hE hN hG1
+                                  (le_refl 0) hE (Or.inl rfl)
+                                  (fun h₁ h₂ => by simp [h₁, h₂] at hproxy)
                               · right
                                 have hk₂Le : k₂ < kWt + 1 := by omega
                                 have hcond : (decide (k₂ < kWt) || decide (p2 ≤ pWt)) = true := by
@@ -7298,7 +7313,7 @@ theorem safe_of_checkCpTopToLoopRule {S : DrfSummary} {L : Launch 𝕜} {cid : D
 /-- Same-thread 1-hop `cp.async`: depth-0 loop `cpIssue` (iter `k₁`) → same loop `cpWait` (iter `k₁ + d`),
 with synchronous program order for `k₂ < k₁` and ring-buffer disjointness for `0 ≤ k₂ - k₁ ≤ d`. -/
 def checkCpSameLoopRule (S : DrfSummary) (sameIdx : Bool) (a₁ a₂ : SharedAccessSummary) (d P : Nat) : Bool :=
-  a₁.engine && (sameIdx || !a₂.engine) && (a₁.group == a₂.group) &&
+  a₁.engine && (sameIdx || !a₂.engine) && (a₁.group == a₂.group) && (a₁.async == a₂.async) &&
   (a₁.parts == 1) && (a₂.parts == 1) && decide (0 < P) &&
   match a₁.syncPath, a₂.syncPath, a₁.iters, a₂.iters, S.sync.groups[a₁.group]? with
   | [lp, pIss], [lp', p₂], [(0, trips)], [(0, trips')], some grp =>
@@ -7358,7 +7373,7 @@ theorem safe_of_checkCpSameLoopRule {S : DrfSummary} {L : Launch 𝕜} {cid : Di
   obtain ⟨ht, grp, hg, hfind⟩ := find?_group_of_active hpart ha₁ hocc₁
   unfold checkCpSameLoopRule at hchk
   simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', beq_iff_eq, decide_eq_true_eq, hg] at hchk
-  obtain ⟨⟨⟨⟨⟨⟨he₁, hsameOrSync⟩, hgrpEq⟩, hp₁Eq⟩, hp₂Eq⟩, hPpos⟩, hchk⟩ := hchk
+  obtain ⟨⟨⟨⟨⟨⟨⟨he₁, hsameOrSync⟩, hgrpEq⟩, hproxy⟩, hp₁Eq⟩, hp₂Eq⟩, hPpos⟩, hchk⟩ := hchk
   have hp10 : p₁ = 0 := by have := hocc₁.2.1; omega
   have hp20 : p₂ = 0 := by have := hocc₂.2.1; omega
   subst hp10; subst hp20
@@ -7465,9 +7480,10 @@ theorem safe_of_checkCpSameLoopRule {S : DrfSummary} {L : Launch 𝕜} {cid : Di
                                           have hwRaw := evalItemsTagged_mem_loop_cpWait (t := t) hlMem hwMem hlg hkaLt hgWt
                                           obtain ⟨idxW, hidxW⟩ := numberRawActsTagged_mem_nonSym hwRaw
                                           exact DrfSummary.syncBefore_of_tagged_one_hop
-                                            htidC (idx₁ := 1) rfl ⟨rfl, by simp [he₁, hsp₁]⟩
+                                            htidC (idx₁ := 1) rfl rfl ⟨rfl, by simp [he₁, hsp₁]⟩
                                             hcta hidxW (Or.inl ⟨0, rfl⟩) ⟨rfl, rfl, by simpa using hpos₂⟩
-                                            (le_refl 0) hE hN hG1
+                                            (le_refl 0) hE (Or.inl rfl)
+                                            (fun h₁ h₂ => by rw [hproxy] at h₁; simp [h₂] at h₁)
                                         · simp only [hd0, ↓reduceIte] at hwaitOk
                                           cases hm1 : matchCpSlotIter0 (inferMaxCpItems grp.items) sl with
                                           | none => rw [hm1] at hwaitOk; cases hwaitOk
@@ -7494,9 +7510,10 @@ theorem safe_of_checkCpSameLoopRule {S : DrfSummary} {L : Launch 𝕜} {cid : Di
                                               rw [hgrVal, ← hslVal] at hwRaw
                                               obtain ⟨idxW, hidxW⟩ := numberRawActsTagged_mem_nonSym hwRaw
                                               exact DrfSummary.syncBefore_of_tagged_one_hop
-                                                htidC (idx₁ := 1) rfl ⟨rfl, by simp [he₁, hsp₁]⟩
+                                                htidC (idx₁ := 1) rfl rfl ⟨rfl, by simp [he₁, hsp₁]⟩
                                                 hcta hidxW (Or.inl ⟨0, rfl⟩) ⟨rfl, rfl, hpos₂⟩
-                                                (le_refl 0) hE hN hG1
+                                                (le_refl 0) hE (Or.inl rfl)
+                                                (fun h₁ h₂ => by rw [hproxy] at h₁; simp [h₂] at h₁)
                                       -- Helper: prove `DisjointMod` for `0 ≤ kb - ka ≤ d`
                                       have hstepDisj : ∀ (ka kb : Nat) (hka : S.ActiveSharedOcc L cid M₀ cuts a₁ t 0 [(0, ka)])
                                           (hkb : S.ActiveSharedOcc L cid M₀ cuts a₂ t 0 [(0, kb)])
@@ -7534,6 +7551,7 @@ theorem safe_of_checkCpSameLoopRule {S : DrfSummary} {L : Launch 𝕜} {cid : Di
                                               subst this
                                               left; right
                                               refine DrfSummary.syncBefore_of_progOrder he₂ hgrpEq.symm rfl ?_
+                                                (fun h₂ h₁ => by rw [hproxy] at h₁; simp [h₂] at h₁)
                                               rcases hpo with hplt | ⟨rfl, holt⟩
                                               · exact Or.inl (by simp [ProgramPosLt, programPosCmp, hsp₁, hsp₂, hplt])
                                               · exact Or.inr ⟨by simp [programPosCmp, hsp₁, hsp₂], holt⟩
@@ -7553,13 +7571,14 @@ theorem safe_of_checkCpSameLoopRule {S : DrfSummary} {L : Launch 𝕜} {cid : Di
                                         · left; right
                                           exact DrfSummary.syncBefore_of_progOrder he₂ hgrpEq.symm rfl
                                             (Or.inl (by simp [ProgramPosLt, programPosCmp, hsp₁, hsp₂, show k₂ < k₁ by omega]))
+                                            (fun h₂ h₁ => by rw [hproxy] at h₁; simp [h₂] at h₁)
                                     | _ => cases hwOk
                                 | _ => cases hissOk
 
 /-- Same-thread 1-hop `cp.async`: depth-0 loop `cpIssue` with same-iteration `d = 0` `cpWait`
 strictly before a subsequent access `a₂` (`lp₁ < a₂.syncPath[0]`). -/
 def checkCpLoopSelfToAfterRule (S : DrfSummary) (a₁ a₂ : SharedAccessSummary) : Bool :=
-  a₁.engine && (a₁.group == a₂.group) &&
+  a₁.engine && (a₁.group == a₂.group) && (a₁.async || !a₂.async) &&
   match a₁.syncPath, a₁.iters, a₂.syncPath, S.sync.groups[a₁.group]? with
   | [lp₁, pIss], [(0, trips₁)], p₂ :: _, some grp =>
     decide (lp₁ < p₂) && noIterVar trips₁ &&
@@ -7592,7 +7611,7 @@ theorem syncBefore_of_checkCpLoopSelfToAfterRule {S : DrfSummary} {L : Launch �
   obtain ⟨ht, grp, hg, hfind⟩ := find?_group_of_active hpart ha₁ hocc₁
   unfold checkCpLoopSelfToAfterRule at hchk
   simp only [Bool.and_eq_true, beq_iff_eq, hg] at hchk
-  obtain ⟨⟨he₁, _⟩, hchk⟩ := hchk
+  obtain ⟨⟨⟨he₁, _⟩, hproxy⟩, hchk⟩ := hchk
   cases hsp₁ : a₁.syncPath with
   | nil => rw [hsp₁] at hchk; cases hchk
   | cons lp₁ r₁ =>
@@ -7662,10 +7681,11 @@ theorem syncBefore_of_checkCpLoopSelfToAfterRule {S : DrfSummary} {L : Launch �
                             obtain ⟨idxW, hidxW⟩ := numberRawActsTagged_mem_nonSym hwRaw
                             have hcta := allEvaluatedThreadsTagged_cta_get S.sync L cid M₀ cuts hdyn ht hfind
                             exact DrfSummary.syncBefore_of_tagged_one_hop
-                              htidC (idx₁ := 1) rfl ⟨rfl, by simp [he₁, hsp₁]⟩
+                              htidC (idx₁ := 1) rfl rfl ⟨rfl, by simp [he₁, hsp₁]⟩
                               hcta hidxW (Or.inl ⟨0, rfl⟩)
                               ⟨rfl, rfl, by simp [ProgramPosLt, programPosCmp, hsp₂, hplt]⟩
-                              (le_refl 0) hE hN hG1
+                              (le_refl 0) hE (Or.inl rfl)
+                              (fun h₁ h₂ => by simp [h₁, h₂] at hproxy)
                           | _ => cases hwOk
                       | _ => cases hissOk
 
@@ -7673,7 +7693,7 @@ theorem syncBefore_of_checkCpLoopSelfToAfterRule {S : DrfSummary} {L : Launch �
 for `k₁ + 1 < nTrips₁`, uses the `d = 1` `cpWait` inside `lp₁`; for `k₁ = nTrips₁ - 1` (last iter),
 uses the epilogue `cpWait` at `iter = kWt` inside `lp₂` (plus ring-buffer disjointness for `k₂ ≤ kWt`). -/
 def checkCpPrevLoopToNextLoopRule (S : DrfSummary) (a₁ a₂ : SharedAccessSummary) (kWt P : Nat) : Bool :=
-  a₁.engine && (a₁.group == a₂.group) && decide (0 < P) &&
+  a₁.engine && (a₁.group == a₂.group) && (a₁.async || !a₂.async) && decide (0 < P) &&
   match a₁.syncPath, a₁.iters, a₂.syncPath, a₂.iters, S.sync.groups[a₁.group]? with
   | [lp₁, pIss], [(0, trips₁)], [lp₂, p₂], [(0, trips₂)], some grp =>
     decide (lp₁ < lp₂) && noIterVar trips₁ && noIterVar trips₂ &&
@@ -7746,7 +7766,7 @@ theorem safe_of_checkCpPrevLoopToNextLoopRule {S : DrfSummary} {L : Launch 𝕜}
   obtain ⟨ht, grp, hg, hfind⟩ := find?_group_of_active hpart ha₁ hocc₁
   unfold checkCpPrevLoopToNextLoopRule at hchk
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, hg] at hchk
-  obtain ⟨⟨⟨he₁, _⟩, hPpos⟩, hchk⟩ := hchk
+  obtain ⟨⟨⟨⟨he₁, _⟩, hproxy⟩, hPpos⟩, hchk⟩ := hchk
   cases hsp₁ : a₁.syncPath with
   | nil => rw [hsp₁] at hchk; cases hchk
   | cons lp₁ r₁ =>
@@ -7863,10 +7883,11 @@ theorem safe_of_checkCpPrevLoopToNextLoopRule {S : DrfSummary} {L : Launch 𝕜}
                                                 rw [hgrVal, ← hslVal] at hwRaw
                                                 obtain ⟨idxW, hidxW⟩ := numberRawActsTagged_mem_nonSym hwRaw
                                                 exact DrfSummary.syncBefore_of_tagged_one_hop
-                                                  htidC (idx₁ := 1) rfl ⟨rfl, by simp [he₁, hsp₁]⟩
+                                                  htidC (idx₁ := 1) rfl rfl ⟨rfl, by simp [he₁, hsp₁]⟩
                                                   hcta hidxW (Or.inl ⟨0, rfl⟩)
                                                   ⟨rfl, rfl, by simp [ProgramPosLt, programPosCmp, hsp₂, hlpLt]⟩
-                                                  (le_refl 0) hE hN hG1
+                                                  (le_refl 0) hE (Or.inl rfl)
+                                                  (fun h₁ h₂ => by simp [h₁, h₂] at hproxy)
                                         | _ => cases hw1Ok
                                     · -- Case 2: `k₁ + 1 = nTrips₁` -> waited in `lp₂` at iter `kWt` (or disjoint for `k₂ ≤ kWt`)
                                       obtain ⟨l2, hl2Mem, hl2Ok⟩ := List.any_eq_true.mp hl2Any
@@ -7972,9 +7993,10 @@ theorem safe_of_checkCpPrevLoopToNextLoopRule {S : DrfSummary} {L : Launch 𝕜}
                                                     · simp [ProgramPosLt, programPosCmp, hlt]
                                                     · simp [ProgramPosLt, programPosCmp, hplt]
                                                   exact DrfSummary.syncBefore_of_tagged_one_hop
-                                                    htidC (idx₁ := 1) rfl ⟨rfl, by simp [he₁, hsp₁]⟩
+                                                    htidC (idx₁ := 1) rfl rfl ⟨rfl, by simp [he₁, hsp₁]⟩
                                                     hcta hidxW (Or.inl ⟨0, rfl⟩) ⟨rfl, rfl, hpos₂⟩
-                                                    (le_refl 0) hE hN hG1
+                                                    (le_refl 0) hE (Or.inl rfl)
+                                                    (fun h₁ h₂ => by simp [h₁, h₂] at hproxy)
                                                 · right
                                                   have hk₂Le : k₂ < kWt + 1 := by omega
                                                   have hcond : (decide (k₂ < kWt) || decide (p2 ≤ pWt₂)) = true := by
@@ -7994,7 +8016,7 @@ theorem safe_of_checkCpPrevLoopToNextLoopRule {S : DrfSummary} {L : Launch 𝕜}
 /-- Cached top-level `bar.sync 0` rule taking precomputed per-group skeletons. -/
 def checkTopBar0RuleWithSkels (skels : List (Option (List (Nat × SymTerm))))
     (a₁ a₂ : SharedAccessSummary) (barIdx : Nat) : Bool :=
-  !a₁.engine &&
+  !a₁.engine && (a₁.async || !a₂.async) &&
   match skels[a₁.group]?, skels[a₂.group]? with
   | some (some sk₁), some (some sk₂) =>
     match sk₁[barIdx]?, sk₂[barIdx]? with
@@ -8025,7 +8047,7 @@ private theorem checkTopBar0RuleWithSkels_eq (S : DrfSummary) (a₁ a₂ : Share
 /-- Cached 2-hop `cp.async` → `bar.sync 0` rule taking precomputed per-group skeletons. -/
 def checkCpTopBar0RuleWithSkels (skels : List (Option (List (Nat × SymTerm))))
     (S : DrfSummary) (a₁ a₂ : SharedAccessSummary) (barIdx : Nat) : Bool :=
-  a₁.engine && a₁.iters.isEmpty &&
+  a₁.engine && a₁.iters.isEmpty && (a₁.async || !a₂.async) &&
   match a₁.syncPath, S.sync.groups[a₁.group]?, skels[a₁.group]?, skels[a₂.group]? with
   | [pIss], some grp₁, some (some sk₁), some (some sk₂) =>
     match sk₁[barIdx]?, sk₂[barIdx]? with
@@ -11788,7 +11810,7 @@ theorem disj_of_pureTidModSplit_sem {S : DrfSummary} {L : Launch 𝕜} {cid : Di
 /-- Check top-level `bar.sync 0` rule using pre-verified barrier item indices `barIdxs` (O(1)). -/
 def checkTopBar0RuleWithBarIdxs (S : DrfSummary) (barIdxs : List (Option (List Nat)))
     (a₁ a₂ : SharedAccessSummary) (barIdx : Nat) : Bool :=
-  !a₁.engine &&
+  !a₁.engine && (a₁.async || !a₂.async) &&
   match S.sync.groups[a₁.group]?, barIdxs[a₁.group]?, S.sync.groups[a₂.group]?, barIdxs[a₂.group]? with
   | some grp₁, some (some idxs₁), some grp₂, some (some idxs₂) =>
     let sk₁ := skelFromIdxs grp₁.items idxs₁
@@ -11838,7 +11860,7 @@ private theorem checkTopBar0Rule_of_barIdxs {S : DrfSummary} {barIdxs : List (Op
 /-- Check 2-hop `cp.async` → `bar.sync 0` rule using pre-verified barrier item indices `barIdxs`. -/
 def checkCpTopBar0RuleWithBarIdxs (S : DrfSummary) (barIdxs : List (Option (List Nat)))
     (a₁ a₂ : SharedAccessSummary) (barIdx : Nat) : Bool :=
-  a₁.engine && a₁.iters.isEmpty &&
+  a₁.engine && a₁.iters.isEmpty && (a₁.async || !a₂.async) &&
   match a₁.syncPath, S.sync.groups[a₁.group]?, barIdxs[a₁.group]?, S.sync.groups[a₂.group]?, barIdxs[a₂.group]? with
   | [pIss], some grp₁, some (some idxs₁), some grp₂, some (some idxs₂) =>
     let sk₁ := skelFromIdxs grp₁.items idxs₁
@@ -11907,7 +11929,8 @@ private theorem checkTopBar0Rule_of_barTable {S : DrfSummary}
     (hpair : checkBarPairWithIdxs S barIdxs a₁.group a₂.group barIdx = true)
     (hbef : checkAccBeforeBar0 S barIdxs a₁ barIdx imp₁ = true)
     (haft : checkAccAfterBar0 S barIdxs a₂ barIdx imp₂ = true)
-    (himp : (imp₁ || imp₂) = true) (heng : a₁.engine = false) :
+    (himp : (imp₁ || imp₂) = true) (heng : a₁.engine = false)
+    (hproxy : (a₁.async || !a₂.async) = true) :
     checkTopBar0Rule S a₁ a₂ barIdx = true := by
   apply checkTopBar0Rule_of_barIdxs hbar
   unfold checkBarPairWithIdxs at hpair
@@ -11950,9 +11973,9 @@ private theorem checkTopBar0Rule_of_barTable {S : DrfSummary}
                     rcases himp with rfl | rfl
                     · left; simpa using hbef.1
                     · right; rw [hgbEq]; simpa using haft.1
-                  simp only [hg₁, hi₁, hg₂, hi₂, hsk₁, hsk₂, hpair.1.1, hpair.1.2, hpair.2, hbef.2, haft.2,
+                  simp only [hproxy, hg₁, hi₁, hg₂, hi₂, hsk₁, hsk₂, hpair.1.1, hpair.1.2, hpair.2, hbef.2, haft.2,
                     Bool.and_eq_true, Bool.or_eq_true, and_true, true_and]
-                  exact hor
+                  exact ⟨by simpa [Bool.or_eq_true] using hproxy, hor⟩
 
 private theorem checkCpTopBar0Rule_of_barTable {S : DrfSummary}
     {barIdxs : List (Option (List Nat))} {a₁ a₂ : SharedAccessSummary} {barIdx : Nat} {imp₁ imp₂ : Bool}
@@ -11960,7 +11983,8 @@ private theorem checkCpTopBar0Rule_of_barTable {S : DrfSummary}
     (hpair : checkBarPairWithIdxs S barIdxs a₁.group a₂.group barIdx = true)
     (hbef : checkAccBeforeBar0 S barIdxs a₁ barIdx imp₁ = true)
     (haft : checkAccAfterBar0 S barIdxs a₂ barIdx imp₂ = true)
-    (himp : (imp₁ || imp₂) = true) (heng : a₁.engine = true) :
+    (himp : (imp₁ || imp₂) = true) (heng : a₁.engine = true)
+    (hproxy : (a₁.async || !a₂.async) = true) :
     checkCpTopBar0Rule S a₁ a₂ barIdx = true := by
   apply checkCpTopBar0Rule_of_barIdxs hbar
   unfold checkBarPairWithIdxs at hpair
@@ -12012,7 +12036,7 @@ private theorem checkCpTopBar0Rule_of_barTable {S : DrfSummary}
                         · right; rw [hgbEq]; simpa using haft.1
                       simp only [hbef.2.1, hg₁, hi₁, hg₂, hi₂, hsk₁, hsk₂, hpair.1.1, hpair.1.2, hpair.2,
                         haft.2, hbef.2.2, Bool.and_eq_true, Bool.or_eq_true, and_true, true_and]
-                      exact hor
+                      exact ⟨by simpa [Bool.or_eq_true] using hproxy, hor⟩
 
 /-- Bundled per-access row for zero-indexing sequential upper-triangular replay. -/
 structure AccessRow where
@@ -12139,22 +12163,22 @@ def checkTrackedPairRowRule (S : DrfSummary)
   | .readOnly => !(x.acc.write || y.acc.write)
   | .benignSameAddr => checkBenignSameAddr x.acc y.acc
   | .topBar0 true barIdx =>
-    !x.acc.engine && barPairs.contains (x.acc.group, y.acc.group, barIdx) &&
+    !x.acc.engine && (x.acc.async || !y.acc.async) && barPairs.contains (x.acc.group, y.acc.group, barIdx) &&
     match x.barBefore.find? (·.1 == barIdx), y.barAfter.find? (·.1 == barIdx) with
     | some (_, imp₁), some (_, imp₂) => imp₁ || imp₂
     | _, _ => false
   | .topBar0 false barIdx =>
-    !y.acc.engine && barPairs.contains (y.acc.group, x.acc.group, barIdx) &&
+    !y.acc.engine && (y.acc.async || !x.acc.async) && barPairs.contains (y.acc.group, x.acc.group, barIdx) &&
     match y.barBefore.find? (·.1 == barIdx), x.barAfter.find? (·.1 == barIdx) with
     | some (_, imp₁), some (_, imp₂) => imp₁ || imp₂
     | _, _ => false
   | .cpTopBar0 true barIdx =>
-    x.acc.engine && barPairs.contains (x.acc.group, y.acc.group, barIdx) &&
+    x.acc.engine && (x.acc.async || !y.acc.async) && barPairs.contains (x.acc.group, y.acc.group, barIdx) &&
     match x.barBefore.find? (·.1 == barIdx), y.barAfter.find? (·.1 == barIdx) with
     | some (_, imp₁), some (_, imp₂) => imp₁ || imp₂
     | _, _ => false
   | .cpTopBar0 false barIdx =>
-    y.acc.engine && barPairs.contains (y.acc.group, x.acc.group, barIdx) &&
+    y.acc.engine && (y.acc.async || !x.acc.async) && barPairs.contains (y.acc.group, x.acc.group, barIdx) &&
     match y.barBefore.find? (·.1 == barIdx), x.barAfter.find? (·.1 == barIdx) with
     | some (_, imp₁), some (_, imp₂) => imp₁ || imp₂
     | _, _ => false
@@ -12356,7 +12380,7 @@ private theorem DrfSummary.trackedSharedDRF_of_rows_gen {S : DrfSummary} {ms : M
       | topBar0 dir barIdx =>
         cases dir
         · simp only [checkTrackedPairRowRule, hacc₁, hacc₂, Bool.and_eq_true, Bool.not_eq_true'] at h2
-          obtain ⟨⟨heng, hbp⟩, hmatch⟩ := h2
+          obtain ⟨⟨⟨heng, hproxy⟩, hbp⟩, hmatch⟩ := h2
           cases hf1 : row₂.barBefore.find? (·.1 == barIdx) with
           | none => rw [hf1] at hmatch; cases hmatch
           | some p1 =>
@@ -12372,9 +12396,9 @@ private theorem DrfSummary.trackedSharedDRF_of_rows_gen {S : DrfSummary} {ms : M
               simp only at he1 he2; subst he1; subst he2
               have hpOk := List.all_eq_true.mp hbarPairs _ (List.contains_iff_mem.mp hbp)
               exact Or.inl (Or.inr (syncBefore_of_checkTopBar0Rule hpart ha₂Mem ha₁Mem hocc₂ hocc₁
-                (checkTopBar0Rule_of_barTable hbarIdxs hpOk hm1 hm2 hmatch heng) hE hN hG1))
+                (checkTopBar0Rule_of_barTable hbarIdxs hpOk hm1 hm2 hmatch heng hproxy) hE hN hG1))
         · simp only [checkTrackedPairRowRule, hacc₁, hacc₂, Bool.and_eq_true, Bool.not_eq_true'] at h2
-          obtain ⟨⟨heng, hbp⟩, hmatch⟩ := h2
+          obtain ⟨⟨⟨heng, hproxy⟩, hbp⟩, hmatch⟩ := h2
           cases hf1 : row₁.barBefore.find? (·.1 == barIdx) with
           | none => rw [hf1] at hmatch; cases hmatch
           | some p1 =>
@@ -12390,11 +12414,11 @@ private theorem DrfSummary.trackedSharedDRF_of_rows_gen {S : DrfSummary} {ms : M
               simp only at he1 he2; subst he1; subst he2
               have hpOk := List.all_eq_true.mp hbarPairs _ (List.contains_iff_mem.mp hbp)
               exact Or.inl (Or.inl (syncBefore_of_checkTopBar0Rule hpart ha₁Mem ha₂Mem hocc₁ hocc₂
-                (checkTopBar0Rule_of_barTable hbarIdxs hpOk hm1 hm2 hmatch heng) hE hN hG1))
+                (checkTopBar0Rule_of_barTable hbarIdxs hpOk hm1 hm2 hmatch heng hproxy) hE hN hG1))
       | cpTopBar0 dir barIdx =>
         cases dir
         · simp only [checkTrackedPairRowRule, hacc₁, hacc₂, Bool.and_eq_true] at h2
-          obtain ⟨⟨heng, hbp⟩, hmatch⟩ := h2
+          obtain ⟨⟨⟨heng, hproxy⟩, hbp⟩, hmatch⟩ := h2
           cases hf1 : row₂.barBefore.find? (·.1 == barIdx) with
           | none => rw [hf1] at hmatch; cases hmatch
           | some p1 =>
@@ -12410,9 +12434,9 @@ private theorem DrfSummary.trackedSharedDRF_of_rows_gen {S : DrfSummary} {ms : M
               simp only at he1 he2; subst he1; subst he2
               have hpOk := List.all_eq_true.mp hbarPairs _ (List.contains_iff_mem.mp hbp)
               exact Or.inl (Or.inr (syncBefore_of_checkCpTopBar0Rule hpart ha₂Mem ha₁Mem hocc₂ hocc₁
-                (checkCpTopBar0Rule_of_barTable hbarIdxs hpOk hm1 hm2 hmatch heng) hE hN hG1))
+                (checkCpTopBar0Rule_of_barTable hbarIdxs hpOk hm1 hm2 hmatch heng hproxy) hE hN hG1))
         · simp only [checkTrackedPairRowRule, hacc₁, hacc₂, Bool.and_eq_true] at h2
-          obtain ⟨⟨heng, hbp⟩, hmatch⟩ := h2
+          obtain ⟨⟨⟨heng, hproxy⟩, hbp⟩, hmatch⟩ := h2
           cases hf1 : row₁.barBefore.find? (·.1 == barIdx) with
           | none => rw [hf1] at hmatch; cases hmatch
           | some p1 =>
@@ -12428,7 +12452,7 @@ private theorem DrfSummary.trackedSharedDRF_of_rows_gen {S : DrfSummary} {ms : M
               simp only at he1 he2; subst he1; subst he2
               have hpOk := List.all_eq_true.mp hbarPairs _ (List.contains_iff_mem.mp hbp)
               exact Or.inl (Or.inl (syncBefore_of_checkCpTopBar0Rule hpart ha₁Mem ha₂Mem hocc₁ hocc₂
-                (checkCpTopBar0Rule_of_barTable hbarIdxs hpOk hm1 hm2 hmatch heng) hE hN hG1))
+                (checkCpTopBar0Rule_of_barTable hbarIdxs hpOk hm1 hm2 hmatch heng hproxy) hE hN hG1))
       | topOneHop dir s d =>
         cases dir
         · simp only [checkTrackedPairRowRule, hacc₁, hacc₂] at h2

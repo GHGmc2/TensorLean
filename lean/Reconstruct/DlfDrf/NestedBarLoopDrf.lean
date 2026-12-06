@@ -584,7 +584,7 @@ private theorem evalItemsTagged_nestedSkel_foldl_go
               (.op site place g (.barSync 0 cnt?) num :: rest)).1 =
               (tag0, .contrib (barObjId 0) 1, (0 : ℤ), true) ::
                 (DlfSummary.evalItemsTagged t (cutThreadEnv cuts L cid t) M₀ pathPfx iters rest).1 := by
-            simp [DlfSummary.evalItemsTagged, hne, tag0]
+            simp [DlfSummary.evalItemsTagged, SyncOpSym.ctaReleasing, hne, tag0]
           obtain ⟨hcntR, hbarR, hloopR⟩ := ihRest acc1 cnts1
           have hcnt1 : (cnts1.lookup (barObjId 0)).getD 0 = r0 + 1 := by simp [cnts1]
           have hadd : ∀ si, (cnts1.lookup (barObjId 0)).getD 0 + nestedSkelRounds cuts L cid M₀ iters (skRest.take si) =
@@ -694,14 +694,14 @@ private theorem evalItemsTagged_nestedSkel_foldl_go
       · have hgd' : (evalInt (iterListEnv (cutThreadEnv cuts L cid t) iters) M₀ g != some 1) = false :=
           Bool.eq_false_iff.mpr hgd
         let slVal := ((evalInt (iterListEnv (cutThreadEnv cuts L cid t) iters) M₀ sl).getD (0 : ℤ)).toNat
-        let acc1 := acc ++ [({ issuerTid := t, path := pathPfx ++ [place], iters, isCopy := false },
+        let acc1 := acc ++ [({ issuerTid := t, path := pathPfx ++ [place], iters, isCopy := false, releasing := false },
           .contrib (copyObjId (2 * slVal)) 1, (0 : ℤ))]
         have hstep : (DlfSummary.evalItemsTagged t (cutThreadEnv cuts L cid t) M₀ pathPfx iters
             (.op site place g (.cpIssue sl gr) num :: rest)).1 =
-            ({ issuerTid := t, path := pathPfx ++ [place], iters, isCopy := false },
+            ({ issuerTid := t, path := pathPfx ++ [place], iters, isCopy := false, releasing := false },
               .contrib (copyObjId (2 * slVal)) 1, (0 : ℤ), false) ::
               (DlfSummary.evalItemsTagged t (cutThreadEnv cuts L cid t) M₀ pathPfx iters rest).1 := by
-          simp [DlfSummary.evalItemsTagged, hgd', slVal]
+          simp [DlfSummary.evalItemsTagged, SyncOpSym.ctaReleasing, hgd', slVal]
         obtain ⟨h1, h2, h3⟩ := ihR acc1 cnts
         rw [hstep]; simp only [List.foldl_cons, numRawStep, Bool.not_false, ↓reduceIte]
         refine ⟨h1, fun sIdx bp gb hget hgb => ?_, fun sIdx d lp k lg tr bSkel body hget hlg hk => ?_⟩
@@ -732,7 +732,7 @@ private theorem evalItemsTagged_nestedSkel_foldl_go
             ({ issuerTid := t, path := pathPfx ++ [place], iters, isCopy := false },
               .waitParity (copyObjId (2 * grVal + 1)) 0, (0 : ℤ), false) ::
               (DlfSummary.evalItemsTagged t (cutThreadEnv cuts L cid t) M₀ pathPfx iters rest).1 := by
-          simp [DlfSummary.evalItemsTagged, hgd', grVal]
+          simp [DlfSummary.evalItemsTagged, SyncOpSym.ctaReleasing, hgd', grVal]
         obtain ⟨h1, h2, h3⟩ := ihR acc1 cnts
         rw [hstep]; simp only [List.foldl_cons, numRawStep, Bool.not_false, ↓reduceIte]
         refine ⟨h1, fun sIdx bp gb hget hgb => ?_, fun sIdx d lp k lg tr bSkel body hget hlg hk => ?_⟩
@@ -996,7 +996,7 @@ private theorem evalItemsTagged_bodyCpWait_before_barN
             ({ issuerTid := t, path := pathPfx ++ [place], iters, isCopy := false },
               .waitParity (copyObjId (2 * grVal + 1)) 0, (0 : ℤ), false) ::
               (DlfSummary.evalItemsTagged t (cutThreadEnv cuts L cid t) M₀ pathPfx iters rest).1 := by
-          simp [DlfSummary.evalItemsTagged, hne, grVal]
+          simp [DlfSummary.evalItemsTagged, SyncOpSym.ctaReleasing, hne, grVal]
         refine ⟨acc.length, idxB, le_refl _, by simp [acc1] at hgeB; omega, ?_, ?_⟩
         · rw [hstep]; simp only [List.foldl_cons, numRawStep, Bool.not_false, ↓reduceIte]
           change ((DlfSummary.evalItemsTagged t (cutThreadEnv cuts L cid t) M₀ pathPfx iters rest).1.foldl
@@ -1077,14 +1077,14 @@ private theorem evalItemsTagged_bodyCpWait_before_barN
       · have hgd' : (evalInt (iterListEnv (cutThreadEnv cuts L cid t) iters) M₀ g != some 1) = false :=
           Bool.eq_false_iff.mpr hgd
         let slV := ((evalInt (iterListEnv (cutThreadEnv cuts L cid t) iters) M₀ sl).getD (0 : ℤ)).toNat
-        let acc1 := acc ++ [({ issuerTid := t, path := pathPfx ++ [place], iters, isCopy := false },
+        let acc1 := acc ++ [({ issuerTid := t, path := pathPfx ++ [place], iters, isCopy := false, releasing := false },
           .contrib (copyObjId (2 * slV)) 1, (0 : ℤ))]
         obtain ⟨idxW, idxB, hgeW, hlt, hW, hB⟩ :=
           evalItemsTagged_bodyCpWait_before_barN cuts L cid M₀ pathPfx iters fuel hb hwb hget hgb hgw acc1 cnts
         refine ⟨idxW, idxB, by simp [acc1] at hgeW; omega, hlt, ?_, ?_⟩
-        · simp only [DlfSummary.evalItemsTagged, hgd', Bool.false_eq_true, ↓reduceIte,
+        · simp only [DlfSummary.evalItemsTagged, SyncOpSym.ctaReleasing, hgd', Bool.false_eq_true, ↓reduceIte,
             List.cons_append, List.nil_append, List.foldl_cons, numRawStep, Bool.not_false]; exact hW
-        · simp only [DlfSummary.evalItemsTagged, hgd', Bool.false_eq_true, ↓reduceIte,
+        · simp only [DlfSummary.evalItemsTagged, SyncOpSym.ctaReleasing, hgd', Bool.false_eq_true, ↓reduceIte,
             List.cons_append, List.nil_append, List.foldl_cons, numRawStep, Bool.not_false]; exact hB
     | _ => simp [extractNestedSkelGo] at hb
   | fuel + 1, .loop d site place lg trips th inner :: rest, sk, bIdx, bp, gb, hb, hwb, hget, hgb, hgw, acc, cnts => by
@@ -3145,12 +3145,12 @@ private def checkNestedSplitTid (S : DrfSummary) (inLoop isSame : Bool)
       match row₁.acc.syncPath, row₂.acc.syncPath with
       | [lp0a, p₁], [lp0b, p₂] =>
         lp0a == lp0b &&
-        ((!row₁.acc.engine && (p₁ < p₂ || (p₁ == p₂ && row₁.acc.syncOrder < row₂.acc.syncOrder))) ||
-         (!row₂.acc.engine && (p₂ < p₁ || (p₂ == p₁ && row₂.acc.syncOrder < row₁.acc.syncOrder))))
+        ((!row₁.acc.engine && (row₁.acc.async || !row₂.acc.async) && (p₁ < p₂ || (p₁ == p₂ && row₁.acc.syncOrder < row₂.acc.syncOrder))) ||
+         (!row₂.acc.engine && (row₂.acc.async || !row₁.acc.async) && (p₂ < p₁ || (p₂ == p₁ && row₂.acc.syncOrder < row₁.acc.syncOrder))))
       | [lp0a, lp1a, p₁], [lp0b, lp1b, p₂] =>
         lp0a == lp0b && lp1a == lp1b &&
-        ((!row₁.acc.engine && (p₁ < p₂ || (p₁ == p₂ && row₁.acc.syncOrder < row₂.acc.syncOrder))) ||
-         (!row₂.acc.engine && (p₂ < p₁ || (p₂ == p₁ && row₂.acc.syncOrder < row₁.acc.syncOrder))))
+        ((!row₁.acc.engine && (row₁.acc.async || !row₂.acc.async) && (p₁ < p₂ || (p₁ == p₂ && row₁.acc.syncOrder < row₂.acc.syncOrder))) ||
+         (!row₂.acc.engine && (row₂.acc.async || !row₁.acc.async) && (p₂ < p₁ || (p₂ == p₁ && row₂.acc.syncOrder < row₁.acc.syncOrder))))
       | _, _ => false
     | .selfPartDisj =>
       isSame && (inLoop || row₁.acc.iters.isEmpty) && checkSelfPartDisj row₁.acc
@@ -3221,6 +3221,7 @@ def checkNestedPairRowRule (S : DrfSummary) (cfg : NestedLoopCfg)
   | .splitTid diff sm =>
     checkNestedSplitTid S false isSame poolMm disjs row₁ row₂ diff sm
   | .sameOuter fwd bwd same =>
+    (row₁.acc.async == row₂.acc.async) &&
     (row₁.nd.impLg0 || row₂.nd.impLg0) &&
     checkOuterCrossOne cfg row₁.acc row₂.acc row₁.nd row₂.nd fwd &&
     checkOuterCrossOne cfg row₂.acc row₁.acc row₂.nd row₁.nd bwd &&
@@ -3287,6 +3288,7 @@ def DrfSummary.checkNestedPairRows (S : DrfSummary) (cfg : NestedLoopCfg)
     (modTable : List (List (Nat × Nat)))
     (disjTable : List (Nat × Nat × Nat × Nat × Nat × Nat × Nat × ℤ))
     (rows : List (List NestedPairRule)) : Bool :=
+  S.sync.groups.all (fun g => DlfSummary.itemsNoExplicitWaitRound (barObjId 0) g.items) &&
   forceOptNatPairListRevK (pool.map fun vs => poolMinMaxN (poolToNat vs)) [] fun poolMm =>
   match zipNestedRows S.sharedAccesses nestedAccs ivs pivs pureTable modTable 0 with
   | some nrows =>
@@ -3941,7 +3943,8 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                           -- Unpack `hrows`
                           unfold DrfSummary.checkNestedPairRows at hrows
                           rw [forceOptNatPairListRevK_eq] at hrows
-                          simp only [List.reverse_nil, List.nil_append] at hrows
+                          simp only [List.reverse_nil, List.nil_append, Bool.and_eq_true] at hrows
+                          obtain ⟨hno, hrows⟩ := hrows
                           cases hzip : zipNestedRows S.sharedAccesses nestedAccs ivs pivs pureTable modTable 0 with
                           | none => rw [hzip] at hrows; cases hrows
                           | some nrows =>
@@ -4313,10 +4316,10 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                       a.engine = true ∧ idxW ≤ idxB ∧
                                       (S.sync.allEvaluatedThreadsTagged L cid M₀ cuts)[tidC]? = some xsC ∧
                                       xsC[1]? = some (tagC, .contrib o₁ 1, (0 : ℤ)) ∧
-                                      tagC.issuerTid = t ∧ tagC.isCopy = true ∧ tagC.path = a.syncPath ∧ tagC.iters = [(0, k₀)] ∧
+                                      tagC.issuerTid = t ∧ tagC.isCopy = true ∧ tagC.releasing = true ∧ tagC.path = a.syncPath ∧ tagC.iters = [(0, k₀)] ∧
                                       (S.sync.allEvaluatedThreadsTagged L cid M₀ cuts)[t]? = some xsM ∧
-                                      (∃ tagW, xsM[idxW]? = some (tagW, .waitParity o₁ 0, (0 : ℤ))) ∧
-                                      (∃ tagB, xsM[idxB]? = some (tagB, .contrib (barObjId 0) 1, ((R_in k₀ 0 iIdx : Nat) : ℤ))) := by
+                                      (∃ tagW, tagW.isCopy = false ∧ xsM[idxW]? = some (tagW, .waitParity o₁ 0, (0 : ℤ))) ∧
+                                      (∃ tagB, tagB.releasing = true ∧ xsM[idxB]? = some (tagB, .contrib (barObjId 0) 1, ((R_in k₀ 0 iIdx : Nat) : ℤ))) := by
                                   intro a t p k₀ lp0 lp1 pIss iIdx ibp igb grp sk bSkel0 bSkel1 body0 body1 f0 f1
                                     ht hfind hsk hskEq hout hb0Eq hinn hb1Eq hbar hsp hocc hcp hlg0 hk0 hlg1 h0lt higb
                                   unfold checkAccOuterCpToInner0 at hcp
@@ -4363,7 +4366,7 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                             mkInnerCpWaitBar ht hfind hsk hskEq hout hb0Eq hinn hb1Eq hbar hwb hlg0 hk0 hlg1 h0lt higb hgWt
                                           rw [evalInt_noIter1Var M₀ 0 k₀ hno1Sl] at hW
                                           exact ⟨tidC, _, _, xsM, idxW, idxB, _, heA, Nat.le_of_lt hltWB,
-                                            htidC, rfl, rfl, rfl, by simp [hsp], rfl, hctaM, ⟨_, hW⟩, ⟨_, hB⟩⟩
+                                            htidC, rfl, rfl, rfl, rfl, by simp [hsp], rfl, hctaM, ⟨_, rfl, hW⟩, ⟨_, rfl, hB⟩⟩
                                         | _ => cases hwOk
                                     | _ => cases hitemOk
                                 -- Helper: outer `cpWait` before outer bar `oIdx` at outer iter `k₀`
@@ -4434,10 +4437,10 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                       a.engine = true ∧ idxW ≤ idxB ∧
                                       (S.sync.allEvaluatedThreadsTagged L cid M₀ cuts)[tidC]? = some xsC ∧
                                       xsC[1]? = some (tagC, .contrib o₁ 1, (0 : ℤ)) ∧
-                                      tagC.issuerTid = t ∧ tagC.isCopy = true ∧ tagC.path = a.syncPath ∧ tagC.iters = [(0, k₀)] ∧
+                                      tagC.issuerTid = t ∧ tagC.isCopy = true ∧ tagC.releasing = true ∧ tagC.path = a.syncPath ∧ tagC.iters = [(0, k₀)] ∧
                                       (S.sync.allEvaluatedThreadsTagged L cid M₀ cuts)[t]? = some xsM ∧
-                                      (∃ tagW, xsM[idxW]? = some (tagW, .waitParity o₁ 0, (0 : ℤ))) ∧
-                                      (∃ tagB, xsM[idxB]? = some (tagB, .contrib (barObjId 0) 1, ((R_out k₀ oIdx : Nat) : ℤ))) := by
+                                      (∃ tagW, tagW.isCopy = false ∧ xsM[idxW]? = some (tagW, .waitParity o₁ 0, (0 : ℤ))) ∧
+                                      (∃ tagB, tagB.releasing = true ∧ xsM[idxB]? = some (tagB, .contrib (barObjId 0) 1, ((R_out k₀ oIdx : Nat) : ℤ))) := by
                                   intro a t p k₀ lp0 pIss oIdx obp ogb grp sk bSkel0 body0 f0
                                     ht hfind hsk hskEq hout hb0Eq hbar hsp hocc hcp hlg0 hk0 hogb
                                   unfold checkAccOuterCpBeforeBar at hcp
@@ -4483,7 +4486,7 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                           obtain ⟨xsM, idxW, idxB, hltWB, hctaM, hW, hB⟩ :=
                                             mkOuterCpWaitBar ht hfind hsk hskEq hout hb0Eq hbar hwb hlg0 hk0 hogb hgWt
                                           exact ⟨tidC, _, _, xsM, idxW, idxB, _, heA, Nat.le_of_lt hltWB,
-                                            htidC, rfl, rfl, rfl, by simp [hsp], rfl, hctaM, ⟨_, hW⟩, ⟨_, hB⟩⟩
+                                            htidC, rfl, rfl, rfl, rfl, by simp [hsp], rfl, hctaM, ⟨_, rfl, hW⟩, ⟨_, rfl, hB⟩⟩
                                         | _ => cases hwOk
                                     | _ => cases hitemOk
                                 -- Helper: inner `cp1` access (`k₁ + 1 < nTr1`) → copy-thread contrib & CTA wait + inner bar `iIdx` at `(k₀, k₁ + 1)`
@@ -4512,10 +4515,10 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                       a.engine = true ∧ idxW ≤ idxB ∧
                                       (S.sync.allEvaluatedThreadsTagged L cid M₀ cuts)[tidC]? = some xsC ∧
                                       xsC[1]? = some (tagC, .contrib o₁ 1, (0 : ℤ)) ∧
-                                      tagC.issuerTid = t ∧ tagC.isCopy = true ∧ tagC.path = a.syncPath ∧ tagC.iters = [(1, k₁), (0, k₀)] ∧
+                                      tagC.issuerTid = t ∧ tagC.isCopy = true ∧ tagC.releasing = true ∧ tagC.path = a.syncPath ∧ tagC.iters = [(1, k₁), (0, k₀)] ∧
                                       (S.sync.allEvaluatedThreadsTagged L cid M₀ cuts)[t]? = some xsM ∧
-                                      (∃ tagW, xsM[idxW]? = some (tagW, .waitParity o₁ 0, (0 : ℤ))) ∧
-                                      (∃ tagB, xsM[idxB]? = some (tagB, .contrib (barObjId 0) 1, ((R_in k₀ (k₁ + 1) iIdx : Nat) : ℤ))) := by
+                                      (∃ tagW, tagW.isCopy = false ∧ xsM[idxW]? = some (tagW, .waitParity o₁ 0, (0 : ℤ))) ∧
+                                      (∃ tagB, tagB.releasing = true ∧ xsM[idxB]? = some (tagB, .contrib (barObjId 0) 1, ((R_in k₀ (k₁ + 1) iIdx : Nat) : ℤ))) := by
                                   intro a t p k₀ k₁ lp0 lp1 pIss iIdx ibp igb grp sk bSkel0 bSkel1 body0 body1 f0 f1
                                     ht hfind hsk hskEq hout hb0Eq hinn hb1Eq hbar hsp hocc hcp hlg0 hk0 hlg1 hk1s higb
                                   unfold checkAccInnerCpD1BeforeBar at hcp
@@ -4573,7 +4576,7 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                             mkInnerCpWaitBar ht hfind hsk hskEq hout hb0Eq hinn hb1Eq hbar hwb hlg0 hk0 hlg1 hk1s higb hgWt
                                           rw [evalVal_shiftIter1_eq (cutThreadEnv cuts L cid t) M₀ [(0, k₀)] hsafe hgrEq] at hW
                                           exact ⟨tidC, _, _, xsM, idxW, idxB, _, heA, Nat.le_of_lt hltWB,
-                                            htidC, rfl, rfl, rfl, by simp [hsp], rfl, hctaM, ⟨_, hW⟩, ⟨_, hB⟩⟩
+                                            htidC, rfl, rfl, rfl, rfl, by simp [hsp], rfl, hctaM, ⟨_, rfl, hW⟩, ⟨_, rfl, hB⟩⟩
                                         | _ => cases hwOk
                                     | _ => cases hitemOk
                                 -- Helper for `splitTid` (used at top-level, `sameOuter`, and `sameInner`)
@@ -4624,11 +4627,13 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                       subst hitE
                                       have mkPO : ∀ {x y : SharedAccessSummary},
                                           x.engine = false → x.group = y.group →
+                                          (x.async = true ∨ y.async = false) →
                                           ProgramPosLt x.syncPath it₁ y.syncPath it₁ ∨
                                             (programPosCmp 0 x.syncPath it₁ y.syncPath it₁ = .eq ∧ x.syncOrder < y.syncOrder) →
                                           S.SyncBefore L cid M₀ cuts x t₁ it₁ y t₁ it₁ := by
-                                        intro x y he hgr hpo
-                                        apply DrfSummary.syncBefore_of_progOrder he hgr rfl
+                                        intro x y he hgr hp hpo
+                                        refine DrfSummary.syncBefore_of_progOrder he hgr rfl ?_
+                                          (fun h₁ h₂ => by rcases hp with h | h <;> simp [h₁, h₂] at h)
                                         rcases hpo with hlt | ⟨heq, hord⟩
                                         · left; exact hlt
                                         · right; exact ⟨heq, hord⟩
@@ -4652,11 +4657,11 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                                   rw [hsp1, hsp2] at hpathOk
                                                   simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, Bool.not_eq_true'] at hpathOk
                                                   obtain ⟨huEq, hdir⟩ := hpathOk; subst huEq
-                                                  rcases hdir with ⟨he1, hlt | ⟨hvEq, hord⟩⟩ | ⟨he2, hlt | ⟨hvEq, hord⟩⟩
-                                                  · left; left; exact mkPO he1 hgrpEq (Or.inl (by unfold ProgramPosLt programPosCmp; rw [hsp1, hsp2]; simp [programPosCmp, hlt]))
-                                                  · left; left; subst hvEq; exact mkPO he1 hgrpEq (Or.inr ⟨by unfold programPosCmp; rw [hsp1, hsp2]; simp [programPosCmp], hord⟩)
-                                                  · left; right; exact mkPO he2 hgrpEq.symm (Or.inl (by unfold ProgramPosLt programPosCmp; rw [hsp1, hsp2]; simp [programPosCmp, hlt]))
-                                                  · left; right; subst hvEq; exact mkPO he2 hgrpEq.symm (Or.inr ⟨by unfold programPosCmp; rw [hsp1, hsp2]; simp [programPosCmp], hord⟩)
+                                                  rcases hdir with ⟨⟨he1, hp1⟩, hlt | ⟨hvEq, hord⟩⟩ | ⟨⟨he2, hp2⟩, hlt | ⟨hvEq, hord⟩⟩
+                                                  · left; left; exact mkPO he1 hgrpEq hp1 (Or.inl (by unfold ProgramPosLt programPosCmp; rw [hsp1, hsp2]; simp [programPosCmp, hlt]))
+                                                  · left; left; subst hvEq; exact mkPO he1 hgrpEq hp1 (Or.inr ⟨by unfold programPosCmp; rw [hsp1, hsp2]; simp [programPosCmp], hord⟩)
+                                                  · left; right; exact mkPO he2 hgrpEq.symm hp2 (Or.inl (by unfold ProgramPosLt programPosCmp; rw [hsp1, hsp2]; simp [programPosCmp, hlt]))
+                                                  · left; right; subst hvEq; exact mkPO he2 hgrpEq.symm hp2 (Or.inr ⟨by unfold programPosCmp; rw [hsp1, hsp2]; simp [programPosCmp], hord⟩)
                                           | cons w1 r1'' =>
                                             cases r1'' with
                                             | cons _ _ => rw [hsp1] at hpathOk; cases hpathOk
@@ -4676,11 +4681,11 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                                       rw [hsp1, hsp2] at hpathOk
                                                       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, Bool.not_eq_true'] at hpathOk
                                                       obtain ⟨⟨huEq, hvEq⟩, hdir⟩ := hpathOk; subst huEq; subst hvEq
-                                                      rcases hdir with ⟨he1, hlt | ⟨hwEq, hord⟩⟩ | ⟨he2, hlt | ⟨hwEq, hord⟩⟩
-                                                      · left; left; exact mkPO he1 hgrpEq (Or.inl (by unfold ProgramPosLt programPosCmp; rw [hsp1, hsp2]; simp [programPosCmp, hlt]))
-                                                      · left; left; subst hwEq; exact mkPO he1 hgrpEq (Or.inr ⟨by unfold programPosCmp; rw [hsp1, hsp2]; simp [programPosCmp], hord⟩)
-                                                      · left; right; exact mkPO he2 hgrpEq.symm (Or.inl (by unfold ProgramPosLt programPosCmp; rw [hsp1, hsp2]; simp [programPosCmp, hlt]))
-                                                      · left; right; subst hwEq; exact mkPO he2 hgrpEq.symm (Or.inr ⟨by unfold programPosCmp; rw [hsp1, hsp2]; simp [programPosCmp], hord⟩)
+                                                      rcases hdir with ⟨⟨he1, hp1⟩, hlt | ⟨hwEq, hord⟩⟩ | ⟨⟨he2, hp2⟩, hlt | ⟨hwEq, hord⟩⟩
+                                                      · left; left; exact mkPO he1 hgrpEq hp1 (Or.inl (by unfold ProgramPosLt programPosCmp; rw [hsp1, hsp2]; simp [programPosCmp, hlt]))
+                                                      · left; left; subst hwEq; exact mkPO he1 hgrpEq hp1 (Or.inr ⟨by unfold programPosCmp; rw [hsp1, hsp2]; simp [programPosCmp], hord⟩)
+                                                      · left; right; exact mkPO he2 hgrpEq.symm hp2 (Or.inl (by unfold ProgramPosLt programPosCmp; rw [hsp1, hsp2]; simp [programPosCmp, hlt]))
+                                                      · left; right; subst hwEq; exact mkPO he2 hgrpEq.symm hp2 (Or.inr ⟨by unfold programPosCmp; rw [hsp1, hsp2]; simp [programPosCmp], hord⟩)
                                     | selfPartDisj =>
                                       simp only [Bool.and_eq_true, decide_eq_true_eq, hacc₁] at hsm
                                       obtain ⟨⟨hij, hitOk⟩, hspd⟩ := hsm
@@ -4887,8 +4892,10 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                   simp only [checkNestedPairRowRule] at hrule
                                   exact handleSplit false diff sm (fun h => by cases h) hrule
                                 | sameOuter fwd bwd same =>
-                                  simp only [checkNestedPairRowRule, hacc₁, hacc₂, Bool.and_eq_true] at hrule
-                                  obtain ⟨⟨⟨hlg0Or, hfwd⟩, hbwd⟩, hsameOut⟩ := hrule
+                                  simp only [checkNestedPairRowRule, hacc₁, hacc₂, Bool.and_eq_true, beq_iff_eq] at hrule
+                                  obtain ⟨⟨⟨⟨hproxyEq, hlg0Or⟩, hfwd⟩, hbwd⟩, hsameOut⟩ := hrule
+                                  have hproxy12 : (a₁.async || !a₂.async) = true := by cases h : a₁.async <;> simp [← hproxyEq, h]
+                                  have hproxy21 : (a₂.async || !a₁.async) = true := by cases h : a₁.async <;> simp [← hproxyEq, h]
                                   obtain ⟨grp₁, sk₁, lp0₁, bSkel0₁, body0₁, f0₁, lp1₁, bSkel1₁, body1₁, f1₁,
                                       ht₁, hg₁, hfind₁, hsk₁, hskEq₁, hout₁, hb0Eq₁, hinn₁, hb1Eq₁, hnd₁⟩ :=
                                     getGrpSkel ha₁ hd₁ hocc₁
@@ -5334,12 +5341,13 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                         S.ActiveSharedOcc L cid M₀ cuts xb tb pb itb →
                                         ita.lookup 0 = some k₀a → itb.lookup 0 = some k₀b →
                                         k₀a < k₀b →
+                                        (xa.async || !xb.async) = true →
                                         checkOuterCrossOne cfg xa xb da db ocr = true →
                                         S.SyncBefore L cid M₀ cuts xa ta ita xb tb itb := by
                                     intro xa xb da db ta pa tb pb k₀a k₀b ita itb grpa grpb ska skb bSkel0a bSkel0b bSkel1a bSkel1b
                                       body0a body0b body1a body1b lp0a lp0b lp1a lp1b f0a f0b f1a f1b ocr
                                       hta htb hfa hfb hska hskb hskeqa hskeqb houta houtb hb0a hb0b hinna hinnb hb1a hb1b hnda hndb hocca hoccb
-                                      hla hlb hlt0 hocr
+                                      hla hlb hlt0 hproxyab hocr
                                     obtain ⟨leadBpa, k₀a', hleada, hk₀a', _, himpLg1a, _, _, hla', hspSa, _, hbefOa, _, houtSa, hinnSa⟩ :=
                                       unpackAcc houta hb0a hinna hb1a hnda hocca
                                     obtain ⟨leadBpb, k₀b', hleadb, hk₀b', _, himpLg1b, himpBb, _, hlb', _, haLeadb, _, haftOb, _, hinnSb⟩ :=
@@ -5360,28 +5368,34 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                       obtain ⟨xsb, idxb, hctab, _, hwb⟩ := mkOuterBar htb hfb hskb hskeqb houtb hb0b hleadb hlg0 hk₀b' (hleadGuard hbTb)
                                       rcases hposOrCp with ⟨heaF, hposa⟩ | ⟨pa', hspaE, hitaE, hcpOk⟩
                                       · obtain ⟨xsa, idxa, hctaa, hca, _⟩ := mkOuterBar hta hfa hska hskeqa houta hb0a hba hlg0 hk₀a' hogba
-                                        exact DrfSummary.syncBefore_of_tagged_one_hop hctaa hca
+                                        exact DrfSummary.syncBefore_of_tagged_one_hop hctaa hca rfl
                                           ⟨rfl, by simp [heaF]; exact hposa⟩
                                           hctab hwb (Or.inr rfl) ⟨rfl, rfl, haLeadb haLb⟩
-                                          (by exact_mod_cast hR_out_le_out_lt k₀a' k₀b' oIdx cfg.leadBarIdx hlt0) hE hN hG1
+                                          (by exact_mod_cast hR_out_le_out_lt k₀a' k₀b' oIdx cfg.leadBarIdx hlt0) hE
+                                          (Or.inr (Or.inr ⟨rfl, fun htLt => S.sync.roundPrev_of_noExplicitWaitRound L cid M₀ cuts hdyn.1 hno ⟨tb, htLt⟩⟩))
+                                          (fun h₁ h₂ => by simp [h₁, h₂] at hproxyab)
                                       · subst hitaE
-                                        obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, heaT, hleWB, htidC, hc1, ht1, hcT, hp1, hit1, hctaM, ⟨_, hW⟩, ⟨_, hB⟩⟩ :=
+                                        obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, heaT, hleWB, htidC, hc1, ht1, hcT, hrelC, hp1, hit1, hctaM, ⟨_, hcpW, hW⟩, ⟨_, hrelB, hB⟩⟩ :=
                                           mkCp0OuterMid hta hfa hska hskeqa houta hb0a hba hspaE hocca hcpOk hlg0 hk₀a' hogba
-                                        exact DrfSummary.syncBefore_of_tagged_two_hops htidC hc1
+                                        exact DrfSummary.syncBefore_of_tagged_two_hops htidC hc1 hrelC
                                           ⟨ht1, by simp [heaT, hcT, hp1, hit1]⟩
-                                          hctaM hW (Or.inl ⟨0, rfl⟩) hB hleWB
+                                          hctaM hW hcpW (Or.inl ⟨0, rfl⟩) hB hrelB hleWB
                                           hctab hwb (Or.inr rfl) ⟨rfl, rfl, haLeadb haLb⟩
-                                          (le_refl _) (by exact_mod_cast hR_out_le_out_lt k₀a' k₀b' oIdx cfg.leadBarIdx hlt0) hE hN hG1
+                                          (le_refl _) (by exact_mod_cast hR_out_le_out_lt k₀a' k₀b' oIdx cfg.leadBarIdx hlt0) hE
+                                          (Or.inl rfl)
+                                          (Or.inr (Or.inr ⟨rfl, fun htLt => S.sync.roundPrev_of_noExplicitWaitRound L cid M₀ cuts hdyn.1 hno ⟨tb, htLt⟩⟩))
+                                          (fun h₁ h₂ => by simp [h₁, h₂] at hproxyab)
                                     | viaLeadOnly =>
                                       simp only [checkOuterCrossOne, Bool.and_eq_true, Bool.not_eq_true'] at hocr
                                       obtain ⟨⟨heaF, haLb⟩, hbTb⟩ := hocr
                                       have hlgd := hleadGuard hbTb
                                       obtain ⟨xsa, idxa, hctaa, hca, _⟩ := mkOuterBar hta hfa hska hskeqa houta hb0a hleada hlg0 hk₀b' hlgd
                                       obtain ⟨xsb, idxb, hctab, _, hwb⟩ := mkOuterBar htb hfb hskb hskeqb houtb hb0b hleadb hlg0 hk₀b' hlgd
-                                      exact DrfSummary.syncBefore_of_tagged_one_hop hctaa hca
+                                      exact DrfSummary.syncBefore_of_tagged_one_hop hctaa hca rfl
                                         ⟨rfl, by simp [heaF, hspa]; exact progPosLe_outer_lt hla rfl hlt0⟩
                                         hctab hwb (Or.inr rfl) ⟨rfl, rfl, haLeadb haLb⟩
-                                        (le_refl _) hE hN hG1
+                                        (le_refl _) hE (Or.inl rfl)
+                                        (fun h₁ h₂ => by simp [h₁, h₂] at hproxyab)
                                     | viaOuterBar oIdx =>
                                       simp only [checkOuterCrossOne, Bool.and_eq_true, Bool.not_eq_true'] at hocr
                                       obtain ⟨heaF, haft⟩ := hocr
@@ -5390,10 +5404,11 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                       obtain ⟨obpa, hba⟩ := nestedSkelEqGo_getElem_bar_rev hb0a hb0
                                       obtain ⟨xsa, idxa, hctaa, hca, _⟩ := mkOuterBar hta hfa hska hskeqa houta hb0a hba hlg0 hk₀b' hogbb
                                       obtain ⟨xsb, idxb, hctab, _, hwb⟩ := mkOuterBar htb hfb hskb hskeqb houtb hb0b hbb hlg0 hk₀b' hogbb
-                                      exact DrfSummary.syncBefore_of_tagged_one_hop hctaa hca
+                                      exact DrfSummary.syncBefore_of_tagged_one_hop hctaa hca rfl
                                         ⟨rfl, by simp [heaF, hspa]; exact progPosLe_outer_lt hla rfl hlt0⟩
                                         hctab hwb (Or.inr rfl) ⟨rfl, rfl, hposb⟩
-                                        (le_refl _) hE hN hG1
+                                        (le_refl _) hE (Or.inl rfl)
+                                        (fun h₁ h₂ => by simp [h₁, h₂] at hproxyab)
                                     | viaInnerBar iIdx =>
                                       simp only [checkOuterCrossOne, Bool.and_eq_true, Bool.not_eq_true'] at hocr
                                       obtain ⟨⟨⟨heaF, hisIb⟩, himp1b⟩, haft⟩ := hocr
@@ -5406,10 +5421,11 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                         mkInnerBar hta hfa hska hskeqa houta hb0a hinna hb1a hba hlg0 hk₀b' hlg1b hk₁b higbb
                                       obtain ⟨xsb, idxb, hctab, _, hwb⟩ :=
                                         mkInnerBar htb hfb hskb hskeqb houtb hb0b hinnb hb1b hbb hlg0 hk₀b' hlg1b hk₁b higbb
-                                      exact DrfSummary.syncBefore_of_tagged_one_hop hctaa hca
+                                      exact DrfSummary.syncBefore_of_tagged_one_hop hctaa hca rfl
                                         ⟨rfl, by simp [heaF, hspa]; exact progPosLe_outer_lt hla rfl hlt0⟩
                                         hctab hwb (Or.inr rfl) ⟨rfl, rfl, by rw [hspb, hitbE]; exact progPosLt_inner_same_p hltPb⟩
-                                        (le_refl _) hE hN hG1
+                                        (le_refl _) hE (Or.inl rfl)
+                                        (fun h₁ h₂ => by simp [h₁, h₂] at hproxyab)
                                     | viaCp0ToLead iIdx =>
                                       simp only [checkOuterCrossOne, Bool.and_eq_true, Bool.not_eq_true'] at hocr
                                       obtain ⟨⟨⟨⟨hnotIa, himp1a⟩, haLb⟩, hbTb⟩, hcp0⟩ := hocr
@@ -5417,14 +5433,17 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                       obtain ⟨ibpa, igba, hba, h0lt, higba, hcpOk⟩ := hcp0a iIdx hcp0
                                       have hlg1a := himpLg1a himp1a
                                       subst hitaE
-                                      obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, heaT, hleWB, htidC, hc1, ht1, hcT, hp1, hit1, hctaM, ⟨_, hW⟩, ⟨_, hB⟩⟩ :=
+                                      obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, heaT, hleWB, htidC, hc1, ht1, hcT, hrelC, hp1, hit1, hctaM, ⟨_, hcpW, hW⟩, ⟨_, hrelB, hB⟩⟩ :=
                                         mkCp0Mid hta hfa hska hskeqa houta hb0a hinna hb1a hba hspaE hocca hcpOk hlg0 hk₀a' hlg1a h0lt higba
                                       obtain ⟨xsb, idxb, hctab, _, hwb⟩ := mkOuterBar htb hfb hskb hskeqb houtb hb0b hleadb hlg0 hk₀b' (hleadGuard hbTb)
-                                      exact DrfSummary.syncBefore_of_tagged_two_hops htidC hc1
+                                      exact DrfSummary.syncBefore_of_tagged_two_hops htidC hc1 hrelC
                                         ⟨ht1, by simp [heaT, hcT, hp1, hit1]⟩
-                                        hctaM hW (Or.inl ⟨0, rfl⟩) hB hleWB
+                                        hctaM hW hcpW (Or.inl ⟨0, rfl⟩) hB hrelB hleWB
                                         hctab hwb (Or.inr rfl) ⟨rfl, rfl, haLeadb haLb⟩
-                                        (le_refl _) (by exact_mod_cast hR_in_le_out_lt k₀a' 0 iIdx k₀b' cfg.leadBarIdx hlt0 hlg1a h0lt) hE hN hG1
+                                        (le_refl _) (by exact_mod_cast hR_in_le_out_lt k₀a' 0 iIdx k₀b' cfg.leadBarIdx hlt0 hlg1a h0lt) hE
+                                        (Or.inl rfl)
+                                        (Or.inr (Or.inr ⟨rfl, fun htLt => S.sync.roundPrev_of_noExplicitWaitRound L cid M₀ cuts hdyn.1 hno ⟨tb, htLt⟩⟩))
+                                        (fun h₁ h₂ => by simp [h₁, h₂] at hproxyab)
                                     | viaCp0ToOuter iIdx oIdx =>
                                       simp only [checkOuterCrossOne, Bool.and_eq_true, Bool.not_eq_true'] at hocr
                                       obtain ⟨⟨⟨hnotIa, himp1a⟩, hcp0⟩, haft⟩ := hocr
@@ -5433,14 +5452,17 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                       obtain ⟨obpb, ogbb, hbb, hogbb, hposb⟩ := haftOb oIdx haft
                                       have hlg1a := himpLg1a himp1a
                                       subst hitaE
-                                      obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, heaT, hleWB, htidC, hc1, ht1, hcT, hp1, hit1, hctaM, ⟨_, hW⟩, ⟨_, hB⟩⟩ :=
+                                      obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, heaT, hleWB, htidC, hc1, ht1, hcT, hrelC, hp1, hit1, hctaM, ⟨_, hcpW, hW⟩, ⟨_, hrelB, hB⟩⟩ :=
                                         mkCp0Mid hta hfa hska hskeqa houta hb0a hinna hb1a hba hspaE hocca hcpOk hlg0 hk₀a' hlg1a h0lt higba
                                       obtain ⟨xsb, idxb, hctab, _, hwb⟩ := mkOuterBar htb hfb hskb hskeqb houtb hb0b hbb hlg0 hk₀b' hogbb
-                                      exact DrfSummary.syncBefore_of_tagged_two_hops htidC hc1
+                                      exact DrfSummary.syncBefore_of_tagged_two_hops htidC hc1 hrelC
                                         ⟨ht1, by simp [heaT, hcT, hp1, hit1]⟩
-                                        hctaM hW (Or.inl ⟨0, rfl⟩) hB hleWB
+                                        hctaM hW hcpW (Or.inl ⟨0, rfl⟩) hB hrelB hleWB
                                         hctab hwb (Or.inr rfl) ⟨rfl, rfl, hposb⟩
-                                        (le_refl _) (by exact_mod_cast hR_in_le_out_lt k₀a' 0 iIdx k₀b' oIdx hlt0 hlg1a h0lt) hE hN hG1
+                                        (le_refl _) (by exact_mod_cast hR_in_le_out_lt k₀a' 0 iIdx k₀b' oIdx hlt0 hlg1a h0lt) hE
+                                        (Or.inl rfl)
+                                        (Or.inr (Or.inr ⟨rfl, fun htLt => S.sync.roundPrev_of_noExplicitWaitRound L cid M₀ cuts hdyn.1 hno ⟨tb, htLt⟩⟩))
+                                        (fun h₁ h₂ => by simp [h₁, h₂] at hproxyab)
                                     | viaCp0ToInner iIdx₁ iIdx₂ =>
                                       simp only [checkOuterCrossOne, Bool.and_eq_true, Bool.not_eq_true'] at hocr
                                       obtain ⟨⟨⟨⟨⟨hnotIa, himp1a⟩, hisIb⟩, himp1b⟩, hcp0⟩, haft⟩ := hocr
@@ -5451,7 +5473,7 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                       have hlg1a := himpLg1a himp1a
                                       have hlg1b := himpLg1b himp1b
                                       subst hitaE
-                                      obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, heaT, hleWB, htidC, hc1, ht1, hcT, hp1, hit1, hctaM, ⟨_, hW⟩, ⟨_, hB⟩⟩ :=
+                                      obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, heaT, hleWB, htidC, hc1, ht1, hcT, hrelC, hp1, hit1, hctaM, ⟨_, hcpW, hW⟩, ⟨_, hrelB, hB⟩⟩ :=
                                         mkCp0Mid hta hfa hska hskeqa houta hb0a hinna hb1a hba hspaE hocca hcpOk hlg0 hk₀a' hlg1a h0lt higba
                                       obtain ⟨xsb, idxb, hctab, _, hwb⟩ :=
                                         mkInnerBar htb hfb hskb hskeqb houtb hb0b hinnb hb1b hbb hlg0 hk₀b' hlg1b hk₁b higbb
@@ -5460,11 +5482,14 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                         have h2 : R_out k₀b' cfg.innerSubIdx ≤ R_in k₀b' k₁b iIdx₂ := by
                                           dsimp only [R_in, R_out]; omega
                                         exact le_trans h1 h2
-                                      exact DrfSummary.syncBefore_of_tagged_two_hops htidC hc1
+                                      exact DrfSummary.syncBefore_of_tagged_two_hops htidC hc1 hrelC
                                         ⟨ht1, by simp [heaT, hcT, hp1, hit1]⟩
-                                        hctaM hW (Or.inl ⟨0, rfl⟩) hB hleWB
+                                        hctaM hW hcpW (Or.inl ⟨0, rfl⟩) hB hrelB hleWB
                                         hctab hwb (Or.inr rfl) ⟨rfl, rfl, by rw [hspb, hitbE]; exact progPosLt_inner_same_p hltPb⟩
-                                        (le_refl _) (by exact_mod_cast hleR) hE hN hG1
+                                        (le_refl _) (by exact_mod_cast hleR) hE
+                                        (Or.inl rfl)
+                                        (Or.inr (Or.inr ⟨rfl, fun htLt => S.sync.roundPrev_of_noExplicitWaitRound L cid M₀ cuts hdyn.1 hno ⟨tb, htLt⟩⟩))
+                                        (fun h₁ h₂ => by simp [h₁, h₂] at hproxyab)
                                     | viaCp1ToLead iIdx =>
                                       simp only [checkOuterCrossOne, Bool.and_eq_true] at hocr
                                       obtain ⟨⟨⟨⟨⟨hisIa, himp1a⟩, hnl1a⟩, haLb⟩, hbTb⟩, hcp1⟩ := hocr
@@ -5473,14 +5498,17 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                       obtain ⟨ibpa, igba, hba, higba, hcpOk⟩ := hcp1a iIdx hcp1
                                       have hlg1a := himpLg1a himp1a
                                       subst hitaE
-                                      obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, heaT, hleWB, htidC, hc1, ht1, hcT, hp1, hit1, hctaM, ⟨_, hW⟩, ⟨_, hB⟩⟩ :=
+                                      obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, heaT, hleWB, htidC, hc1, ht1, hcT, hrelC, hp1, hit1, hctaM, ⟨_, hcpW, hW⟩, ⟨_, hrelB, hB⟩⟩ :=
                                         mkCp1Mid hta hfa hska hskeqa houta hb0a hinna hb1a hba hspaE hocca hcpOk hlg0 hk₀a' hlg1a hk₁as higba
                                       obtain ⟨xsb, idxb, hctab, _, hwb⟩ := mkOuterBar htb hfb hskb hskeqb houtb hb0b hleadb hlg0 hk₀b' (hleadGuard hbTb)
-                                      exact DrfSummary.syncBefore_of_tagged_two_hops htidC hc1
+                                      exact DrfSummary.syncBefore_of_tagged_two_hops htidC hc1 hrelC
                                         ⟨ht1, by simp [heaT, hcT, hp1, hit1]⟩
-                                        hctaM hW (Or.inl ⟨0, rfl⟩) hB hleWB
+                                        hctaM hW hcpW (Or.inl ⟨0, rfl⟩) hB hrelB hleWB
                                         hctab hwb (Or.inr rfl) ⟨rfl, rfl, haLeadb haLb⟩
-                                        (le_refl _) (by exact_mod_cast hR_in_le_out_lt k₀a' (k₁a + 1) iIdx k₀b' cfg.leadBarIdx hlt0 hlg1a hk₁as) hE hN hG1
+                                        (le_refl _) (by exact_mod_cast hR_in_le_out_lt k₀a' (k₁a + 1) iIdx k₀b' cfg.leadBarIdx hlt0 hlg1a hk₁as) hE
+                                        (Or.inl rfl)
+                                        (Or.inr (Or.inr ⟨rfl, fun htLt => S.sync.roundPrev_of_noExplicitWaitRound L cid M₀ cuts hdyn.1 hno ⟨tb, htLt⟩⟩))
+                                        (fun h₁ h₂ => by simp [h₁, h₂] at hproxyab)
                                     | viaCp1ToOuter iIdx oIdx =>
                                       simp only [checkOuterCrossOne, Bool.and_eq_true] at hocr
                                       obtain ⟨⟨⟨⟨hisIa, himp1a⟩, hnl1a⟩, hcp1⟩, haft⟩ := hocr
@@ -5490,14 +5518,17 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                       obtain ⟨obpb, ogbb, hbb, hogbb, hposb⟩ := haftOb oIdx haft
                                       have hlg1a := himpLg1a himp1a
                                       subst hitaE
-                                      obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, heaT, hleWB, htidC, hc1, ht1, hcT, hp1, hit1, hctaM, ⟨_, hW⟩, ⟨_, hB⟩⟩ :=
+                                      obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, heaT, hleWB, htidC, hc1, ht1, hcT, hrelC, hp1, hit1, hctaM, ⟨_, hcpW, hW⟩, ⟨_, hrelB, hB⟩⟩ :=
                                         mkCp1Mid hta hfa hska hskeqa houta hb0a hinna hb1a hba hspaE hocca hcpOk hlg0 hk₀a' hlg1a hk₁as higba
                                       obtain ⟨xsb, idxb, hctab, _, hwb⟩ := mkOuterBar htb hfb hskb hskeqb houtb hb0b hbb hlg0 hk₀b' hogbb
-                                      exact DrfSummary.syncBefore_of_tagged_two_hops htidC hc1
+                                      exact DrfSummary.syncBefore_of_tagged_two_hops htidC hc1 hrelC
                                         ⟨ht1, by simp [heaT, hcT, hp1, hit1]⟩
-                                        hctaM hW (Or.inl ⟨0, rfl⟩) hB hleWB
+                                        hctaM hW hcpW (Or.inl ⟨0, rfl⟩) hB hrelB hleWB
                                         hctab hwb (Or.inr rfl) ⟨rfl, rfl, hposb⟩
-                                        (le_refl _) (by exact_mod_cast hR_in_le_out_lt k₀a' (k₁a + 1) iIdx k₀b' oIdx hlt0 hlg1a hk₁as) hE hN hG1
+                                        (le_refl _) (by exact_mod_cast hR_in_le_out_lt k₀a' (k₁a + 1) iIdx k₀b' oIdx hlt0 hlg1a hk₁as) hE
+                                        (Or.inl rfl)
+                                        (Or.inr (Or.inr ⟨rfl, fun htLt => S.sync.roundPrev_of_noExplicitWaitRound L cid M₀ cuts hdyn.1 hno ⟨tb, htLt⟩⟩))
+                                        (fun h₁ h₂ => by simp [h₁, h₂] at hproxyab)
                                     | viaCp1ToInner iIdx₁ iIdx₂ =>
                                       simp only [checkOuterCrossOne, Bool.and_eq_true] at hocr
                                       obtain ⟨⟨⟨⟨⟨⟨hisIa, himp1a⟩, hnl1a⟩, hisIb⟩, himp1b⟩, hcp1⟩, haft⟩ := hocr
@@ -5509,7 +5540,7 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                       have hlg1a := himpLg1a himp1a
                                       have hlg1b := himpLg1b himp1b
                                       subst hitaE
-                                      obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, heaT, hleWB, htidC, hc1, ht1, hcT, hp1, hit1, hctaM, ⟨_, hW⟩, ⟨_, hB⟩⟩ :=
+                                      obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, heaT, hleWB, htidC, hc1, ht1, hcT, hrelC, hp1, hit1, hctaM, ⟨_, hcpW, hW⟩, ⟨_, hrelB, hB⟩⟩ :=
                                         mkCp1Mid hta hfa hska hskeqa houta hb0a hinna hb1a hba hspaE hocca hcpOk hlg0 hk₀a' hlg1a hk₁as higba
                                       obtain ⟨xsb, idxb, hctab, _, hwb⟩ :=
                                         mkInnerBar htb hfb hskb hskeqb houtb hb0b hinnb hb1b hbb hlg0 hk₀b' hlg1b hk₁b higbb
@@ -5518,15 +5549,18 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                         have h2 : R_out k₀b' cfg.innerSubIdx ≤ R_in k₀b' k₁b iIdx₂ := by
                                           dsimp only [R_in, R_out]; omega
                                         exact le_trans h1 h2
-                                      exact DrfSummary.syncBefore_of_tagged_two_hops htidC hc1
+                                      exact DrfSummary.syncBefore_of_tagged_two_hops htidC hc1 hrelC
                                         ⟨ht1, by simp [heaT, hcT, hp1, hit1]⟩
-                                        hctaM hW (Or.inl ⟨0, rfl⟩) hB hleWB
+                                        hctaM hW hcpW (Or.inl ⟨0, rfl⟩) hB hrelB hleWB
                                         hctab hwb (Or.inr rfl) ⟨rfl, rfl, by rw [hspb, hitbE]; exact progPosLt_inner_same_p hltPb⟩
-                                        (le_refl _) (by exact_mod_cast hleR) hE hN hG1
+                                        (le_refl _) (by exact_mod_cast hleR) hE
+                                        (Or.inl rfl)
+                                        (Or.inr (Or.inr ⟨rfl, fun htLt => S.sync.roundPrev_of_noExplicitWaitRound L cid M₀ cuts hdyn.1 hno ⟨tb, htLt⟩⟩))
+                                        (fun h₁ h₂ => by simp [h₁, h₂] at hproxyab)
                                   -- Trichotomy on `k₀₁` vs `k₀₂`
                                   rcases Nat.lt_trichotomy k₀₁ k₀₂ with hlt0 | rfl | hgt0
                                   · exact Or.inl (Or.inl (dischargeOuterCross ht₁ ht₂ hfind₁ hfind₂ hsk₁ hsk₂ hskEq₁ hskEq₂
-                                      hout₁ hout₂ hb0Eq₁ hb0Eq₂ hinn₁ hinn₂ hb1Eq₁ hb1Eq₂ hnd₁ hnd₂ hocc₁ hocc₂ hl0₁ hl0₂ hlt0 hfwd))
+                                      hout₁ hout₂ hb0Eq₁ hb0Eq₂ hinn₁ hinn₂ hb1Eq₁ hb1Eq₂ hnd₁ hnd₂ hocc₁ hocc₂ hl0₁ hl0₂ hlt0 hproxy12 hfwd))
                                   · -- Same outer iteration `k₀₁ = k₀₂`!
                                     cases same with
                                     | outerBar dir oIdx =>
@@ -5537,30 +5571,34 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                         obtain ⟨xs1, idx1, hcta1, _, hw1⟩ := mkOuterBar ht₁ hfind₁ hsk₁ hskEq₁ hout₁ hb0Eq₁ hb1 hlg0 hk₀₁ hogb1
                                         rcases hposOrCp2 with ⟨he2F, hpos2⟩ | ⟨p2', hsp2, hit2E, hcpOk⟩
                                         · obtain ⟨xs2, idx2, hcta2, hc2, _⟩ := mkOuterBar ht₂ hfind₂ hsk₂ hskEq₂ hout₂ hb0Eq₂ hb2 hlg0 hk₀₁ hogb2
-                                          exact Or.inl (Or.inr (DrfSummary.syncBefore_of_tagged_one_hop hcta2 hc2
+                                          exact Or.inl (Or.inr (DrfSummary.syncBefore_of_tagged_one_hop hcta2 hc2 rfl
                                             ⟨rfl, by simp [he2F]; exact hpos2⟩ hcta1 hw1 (Or.inr rfl) ⟨rfl, rfl, hpos1⟩
-                                            (le_refl _) hE hN hG1))
+                                            (le_refl _) hE (Or.inl rfl)
+                                            (fun h₁ h₂ => by simp [h₁, h₂] at hproxy21)))
                                         · subst hit2E
-                                          obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, he2T, hleWB, htidC, hc1, ht1', hcT, hp1, hit1, hctaM, ⟨_, hW⟩, ⟨_, hB⟩⟩ :=
+                                          obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, he2T, hleWB, htidC, hc1, ht1', hcT, hrelC, hp1, hit1, hctaM, ⟨_, hcpW, hW⟩, ⟨_, hrelB, hB⟩⟩ :=
                                             mkCp0OuterMid ht₂ hfind₂ hsk₂ hskEq₂ hout₂ hb0Eq₂ hb2 hsp2 hocc₂ hcpOk hlg0 hk₀₁ hogb2
-                                          exact Or.inl (Or.inr (DrfSummary.syncBefore_of_tagged_two_hops htidC hc1
-                                            ⟨ht1', by simp [he2T, hcT, hp1, hit1]⟩ hctaM hW (Or.inl ⟨0, rfl⟩) hB hleWB
-                                            hcta1 hw1 (Or.inr rfl) ⟨rfl, rfl, hpos1⟩ (le_refl _) (le_refl _) hE hN hG1))
+                                          exact Or.inl (Or.inr (DrfSummary.syncBefore_of_tagged_two_hops htidC hc1 hrelC
+                                            ⟨ht1', by simp [he2T, hcT, hp1, hit1]⟩ hctaM hW hcpW (Or.inl ⟨0, rfl⟩) hB hrelB hleWB
+                                            hcta1 hw1 (Or.inr rfl) ⟨rfl, rfl, hpos1⟩ (le_refl _) (le_refl _) hE (Or.inl rfl) (Or.inl rfl)
+                                            (fun h₁ h₂ => by simp [h₁, h₂] at hproxy21)))
                                       · simp only [Bool.and_eq_true] at hsameOut
                                         obtain ⟨obp1, ogb1, hb1, hogb1, hposOrCp1⟩ := hbefO₁ oIdx hsameOut.1
                                         obtain ⟨obp2, ogb2, hb2, hogb2, hpos2⟩ := haftO₂ oIdx hsameOut.2
                                         obtain ⟨xs2, idx2, hcta2, _, hw2⟩ := mkOuterBar ht₂ hfind₂ hsk₂ hskEq₂ hout₂ hb0Eq₂ hb2 hlg0 hk₀₁ hogb2
                                         rcases hposOrCp1 with ⟨he1F, hpos1⟩ | ⟨p1', hsp1, hit1E, hcpOk⟩
                                         · obtain ⟨xs1, idx1, hcta1, hc1, _⟩ := mkOuterBar ht₁ hfind₁ hsk₁ hskEq₁ hout₁ hb0Eq₁ hb1 hlg0 hk₀₁ hogb1
-                                          exact Or.inl (Or.inl (DrfSummary.syncBefore_of_tagged_one_hop hcta1 hc1
+                                          exact Or.inl (Or.inl (DrfSummary.syncBefore_of_tagged_one_hop hcta1 hc1 rfl
                                             ⟨rfl, by simp [he1F]; exact hpos1⟩ hcta2 hw2 (Or.inr rfl) ⟨rfl, rfl, hpos2⟩
-                                            (le_refl _) hE hN hG1))
+                                            (le_refl _) hE (Or.inl rfl)
+                                            (fun h₁ h₂ => by simp [h₁, h₂] at hproxy12)))
                                         · subst hit1E
-                                          obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, he1T, hleWB, htidC, hc1, ht1', hcT, hp1, hit1, hctaM, ⟨_, hW⟩, ⟨_, hB⟩⟩ :=
+                                          obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, he1T, hleWB, htidC, hc1, ht1', hcT, hrelC, hp1, hit1, hctaM, ⟨_, hcpW, hW⟩, ⟨_, hrelB, hB⟩⟩ :=
                                             mkCp0OuterMid ht₁ hfind₁ hsk₁ hskEq₁ hout₁ hb0Eq₁ hb1 hsp1 hocc₁ hcpOk hlg0 hk₀₁ hogb1
-                                          exact Or.inl (Or.inl (DrfSummary.syncBefore_of_tagged_two_hops htidC hc1
-                                            ⟨ht1', by simp [he1T, hcT, hp1, hit1]⟩ hctaM hW (Or.inl ⟨0, rfl⟩) hB hleWB
-                                            hcta2 hw2 (Or.inr rfl) ⟨rfl, rfl, hpos2⟩ (le_refl _) (le_refl _) hE hN hG1))
+                                          exact Or.inl (Or.inl (DrfSummary.syncBefore_of_tagged_two_hops htidC hc1 hrelC
+                                            ⟨ht1', by simp [he1T, hcT, hp1, hit1]⟩ hctaM hW hcpW (Or.inl ⟨0, rfl⟩) hB hrelB hleWB
+                                            hcta2 hw2 (Or.inr rfl) ⟨rfl, rfl, hpos2⟩ (le_refl _) (le_refl _) hE (Or.inl rfl) (Or.inl rfl)
+                                            (fun h₁ h₂ => by simp [h₁, h₂] at hproxy12)))
                                     | cp0ToOuterBar dir iIdx oIdx =>
                                       cases dir
                                       · simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hsameOut
@@ -5570,13 +5608,16 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                         obtain ⟨obp1, ogb1, hb1, hogb1, hpos1⟩ := haftO₁ oIdx haft
                                         have hlg1 := himpLg1₂ himp12
                                         subst hit2E
-                                        obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, he2T, hleWB, htidC, hc1, ht1', hcT, hp1, hit1, hctaM, ⟨_, hW⟩, ⟨_, hB⟩⟩ :=
+                                        obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, he2T, hleWB, htidC, hc1, ht1', hcT, hrelC, hp1, hit1, hctaM, ⟨_, hcpW, hW⟩, ⟨_, hrelB, hB⟩⟩ :=
                                           mkCp0Mid ht₂ hfind₂ hsk₂ hskEq₂ hout₂ hb0Eq₂ hinn₂ hb1Eq₂ hb2 hsp2 hocc₂ hcpOk hlg0 hk₀₁ hlg1 h0lt higb2
                                         obtain ⟨xs1, idx1, hcta1, _, hw1⟩ := mkOuterBar ht₁ hfind₁ hsk₁ hskEq₁ hout₁ hb0Eq₁ hb1 hlg0 hk₀₁ hogb1
-                                        exact Or.inl (Or.inr (DrfSummary.syncBefore_of_tagged_two_hops htidC hc1
-                                          ⟨ht1', by simp [he2T, hcT, hp1, hit1]⟩ hctaM hW (Or.inl ⟨0, rfl⟩) hB hleWB
+                                        exact Or.inl (Or.inr (DrfSummary.syncBefore_of_tagged_two_hops htidC hc1 hrelC
+                                          ⟨ht1', by simp [he2T, hcT, hp1, hit1]⟩ hctaM hW hcpW (Or.inl ⟨0, rfl⟩) hB hrelB hleWB
                                           hcta1 hw1 (Or.inr rfl) ⟨rfl, rfl, hpos1⟩
-                                          (le_refl _) (by exact_mod_cast hR_in_le_out_same k₀₁ 0 iIdx oIdx hltO hlg1 h0lt) hE hN hG1))
+                                          (le_refl _) (by exact_mod_cast hR_in_le_out_same k₀₁ 0 iIdx oIdx hltO hlg1 h0lt) hE
+                                          (Or.inl rfl)
+                                          (Or.inr (Or.inr ⟨rfl, fun htLt => S.sync.roundPrev_of_noExplicitWaitRound L cid M₀ cuts hdyn.1 hno ⟨t₁, htLt⟩⟩))
+                                          (fun h₁ h₂ => by simp [h₁, h₂] at hproxy21)))
                                       · simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hsameOut
                                         obtain ⟨⟨⟨⟨hnotI1, himp11⟩, hltO⟩, hcp0⟩, haft⟩ := hsameOut
                                         obtain ⟨p1', hsp1, hit1E, _, hcp01⟩ := houtS₁ hnotI1
@@ -5584,13 +5625,16 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                         obtain ⟨obp2, ogb2, hb2, hogb2, hpos2⟩ := haftO₂ oIdx haft
                                         have hlg1 := himpLg1₁ himp11
                                         subst hit1E
-                                        obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, he1T, hleWB, htidC, hc1, ht1', hcT, hp1, hit1, hctaM, ⟨_, hW⟩, ⟨_, hB⟩⟩ :=
+                                        obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, he1T, hleWB, htidC, hc1, ht1', hcT, hrelC, hp1, hit1, hctaM, ⟨_, hcpW, hW⟩, ⟨_, hrelB, hB⟩⟩ :=
                                           mkCp0Mid ht₁ hfind₁ hsk₁ hskEq₁ hout₁ hb0Eq₁ hinn₁ hb1Eq₁ hb1 hsp1 hocc₁ hcpOk hlg0 hk₀₁ hlg1 h0lt higb1
                                         obtain ⟨xs2, idx2, hcta2, _, hw2⟩ := mkOuterBar ht₂ hfind₂ hsk₂ hskEq₂ hout₂ hb0Eq₂ hb2 hlg0 hk₀₁ hogb2
-                                        exact Or.inl (Or.inl (DrfSummary.syncBefore_of_tagged_two_hops htidC hc1
-                                          ⟨ht1', by simp [he1T, hcT, hp1, hit1]⟩ hctaM hW (Or.inl ⟨0, rfl⟩) hB hleWB
+                                        exact Or.inl (Or.inl (DrfSummary.syncBefore_of_tagged_two_hops htidC hc1 hrelC
+                                          ⟨ht1', by simp [he1T, hcT, hp1, hit1]⟩ hctaM hW hcpW (Or.inl ⟨0, rfl⟩) hB hrelB hleWB
                                           hcta2 hw2 (Or.inr rfl) ⟨rfl, rfl, hpos2⟩
-                                          (le_refl _) (by exact_mod_cast hR_in_le_out_same k₀₁ 0 iIdx oIdx hltO hlg1 h0lt) hE hN hG1))
+                                          (le_refl _) (by exact_mod_cast hR_in_le_out_same k₀₁ 0 iIdx oIdx hltO hlg1 h0lt) hE
+                                          (Or.inl rfl)
+                                          (Or.inr (Or.inr ⟨rfl, fun htLt => S.sync.roundPrev_of_noExplicitWaitRound L cid M₀ cuts hdyn.1 hno ⟨t₂, htLt⟩⟩))
+                                          (fun h₁ h₂ => by simp [h₁, h₂] at hproxy12)))
                                     | cp1ToOuterBar dir iIdx oIdx =>
                                       cases dir
                                       · simp only [Bool.and_eq_true, decide_eq_true_eq] at hsameOut
@@ -5601,13 +5645,16 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                         obtain ⟨obp1, ogb1, hb1, hogb1, hpos1⟩ := haftO₁ oIdx haft
                                         have hlg1 := himpLg1₂ himp12
                                         subst hit2E
-                                        obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, he2T, hleWB, htidC, hc1, ht1', hcT, hp1, hit1, hctaM, ⟨_, hW⟩, ⟨_, hB⟩⟩ :=
+                                        obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, he2T, hleWB, htidC, hc1, ht1', hcT, hrelC, hp1, hit1, hctaM, ⟨_, hcpW, hW⟩, ⟨_, hrelB, hB⟩⟩ :=
                                           mkCp1Mid ht₂ hfind₂ hsk₂ hskEq₂ hout₂ hb0Eq₂ hinn₂ hb1Eq₂ hb2 hsp2 hocc₂ hcpOk hlg0 hk₀₁ hlg1 hk₁₂s higb2
                                         obtain ⟨xs1, idx1, hcta1, _, hw1⟩ := mkOuterBar ht₁ hfind₁ hsk₁ hskEq₁ hout₁ hb0Eq₁ hb1 hlg0 hk₀₁ hogb1
-                                        exact Or.inl (Or.inr (DrfSummary.syncBefore_of_tagged_two_hops htidC hc1
-                                          ⟨ht1', by simp [he2T, hcT, hp1, hit1]⟩ hctaM hW (Or.inl ⟨0, rfl⟩) hB hleWB
+                                        exact Or.inl (Or.inr (DrfSummary.syncBefore_of_tagged_two_hops htidC hc1 hrelC
+                                          ⟨ht1', by simp [he2T, hcT, hp1, hit1]⟩ hctaM hW hcpW (Or.inl ⟨0, rfl⟩) hB hrelB hleWB
                                           hcta1 hw1 (Or.inr rfl) ⟨rfl, rfl, hpos1⟩
-                                          (le_refl _) (by exact_mod_cast hR_in_le_out_same k₀₁ (k₁₂ + 1) iIdx oIdx hltO hlg1 hk₁₂s) hE hN hG1))
+                                          (le_refl _) (by exact_mod_cast hR_in_le_out_same k₀₁ (k₁₂ + 1) iIdx oIdx hltO hlg1 hk₁₂s) hE
+                                          (Or.inl rfl)
+                                          (Or.inr (Or.inr ⟨rfl, fun htLt => S.sync.roundPrev_of_noExplicitWaitRound L cid M₀ cuts hdyn.1 hno ⟨t₁, htLt⟩⟩))
+                                          (fun h₁ h₂ => by simp [h₁, h₂] at hproxy21)))
                                       · simp only [Bool.and_eq_true, decide_eq_true_eq] at hsameOut
                                         obtain ⟨⟨⟨⟨⟨hisI1, himp11⟩, hnl1⟩, hltO⟩, hcp1⟩, haft⟩ := hsameOut
                                         obtain ⟨p1', k₁₁, hsp1, hit1E, _, hnlFn, _, hcp11, _⟩ := hinnS₁ hisI1
@@ -5616,13 +5663,16 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                         obtain ⟨obp2, ogb2, hb2, hogb2, hpos2⟩ := haftO₂ oIdx haft
                                         have hlg1 := himpLg1₁ himp11
                                         subst hit1E
-                                        obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, he1T, hleWB, htidC, hc1, ht1', hcT, hp1, hit1, hctaM, ⟨_, hW⟩, ⟨_, hB⟩⟩ :=
+                                        obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, he1T, hleWB, htidC, hc1, ht1', hcT, hrelC, hp1, hit1, hctaM, ⟨_, hcpW, hW⟩, ⟨_, hrelB, hB⟩⟩ :=
                                           mkCp1Mid ht₁ hfind₁ hsk₁ hskEq₁ hout₁ hb0Eq₁ hinn₁ hb1Eq₁ hb1 hsp1 hocc₁ hcpOk hlg0 hk₀₁ hlg1 hk₁₁s higb1
                                         obtain ⟨xs2, idx2, hcta2, _, hw2⟩ := mkOuterBar ht₂ hfind₂ hsk₂ hskEq₂ hout₂ hb0Eq₂ hb2 hlg0 hk₀₁ hogb2
-                                        exact Or.inl (Or.inl (DrfSummary.syncBefore_of_tagged_two_hops htidC hc1
-                                          ⟨ht1', by simp [he1T, hcT, hp1, hit1]⟩ hctaM hW (Or.inl ⟨0, rfl⟩) hB hleWB
+                                        exact Or.inl (Or.inl (DrfSummary.syncBefore_of_tagged_two_hops htidC hc1 hrelC
+                                          ⟨ht1', by simp [he1T, hcT, hp1, hit1]⟩ hctaM hW hcpW (Or.inl ⟨0, rfl⟩) hB hrelB hleWB
                                           hcta2 hw2 (Or.inr rfl) ⟨rfl, rfl, hpos2⟩
-                                          (le_refl _) (by exact_mod_cast hR_in_le_out_same k₀₁ (k₁₁ + 1) iIdx oIdx hltO hlg1 hk₁₁s) hE hN hG1))
+                                          (le_refl _) (by exact_mod_cast hR_in_le_out_same k₀₁ (k₁₁ + 1) iIdx oIdx hltO hlg1 hk₁₁s) hE
+                                          (Or.inl rfl)
+                                          (Or.inr (Or.inr ⟨rfl, fun htLt => S.sync.roundPrev_of_noExplicitWaitRound L cid M₀ cuts hdyn.1 hno ⟨t₂, htLt⟩⟩))
+                                          (fun h₁ h₂ => by simp [h₁, h₂] at hproxy12)))
                                     | outerToInnerBar dir isCp iIdx =>
                                       cases dir
                                       · simp only [Bool.and_eq_true, Bool.not_eq_true'] at hsameOut
@@ -5641,22 +5691,26 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                             mkInnerBar ht₂ hfind₂ hsk₂ hskEq₂ hout₂ hb0Eq₂ hinn₂ hb1Eq₂ hb2 hlg0 hk₀₁ hlg1 hk₁₁ higb1
                                           obtain ⟨xs1, idx1, hcta1, _, hw1⟩ :=
                                             mkInnerBar ht₁ hfind₁ hsk₁ hskEq₁ hout₁ hb0Eq₁ hinn₁ hb1Eq₁ hb1 hlg0 hk₀₁ hlg1 hk₁₁ higb1
-                                          exact Or.inl (Or.inr (DrfSummary.syncBefore_of_tagged_one_hop hcta2 hc2
+                                          exact Or.inl (Or.inr (DrfSummary.syncBefore_of_tagged_one_hop hcta2 hc2 rfl
                                             ⟨rfl, by simp [he2F, hsp2, hit2E]; exact Or.inl (progPosLt_outer_same_p rfl (by simp [List.lookup]) hltL2)⟩
                                             hcta1 hw1 (Or.inr rfl) ⟨rfl, rfl, by rw [hsp1, hit1E]; exact progPosLt_inner_same_p hltP1⟩
-                                            (le_refl _) hE hN hG1))
+                                            (le_refl _) hE (Or.inl rfl)
+                                            (fun h₁ h₂ => by simp [h₁, h₂] at hproxy21)))
                                         | true =>
                                           simp only [↓reduceIte] at hsrc
                                           obtain ⟨ibp2, igb2, hb2, h0lt, higb2, hcpOk⟩ := hcp02 iIdx hsrc
                                           subst hit2E
-                                          obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, he2T, hleWB, htidC, hc1, ht1', hcT, hp1, hit1, hctaM, ⟨_, hW⟩, ⟨_, hB⟩⟩ :=
+                                          obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, he2T, hleWB, htidC, hc1, ht1', hcT, hrelC, hp1, hit1, hctaM, ⟨_, hcpW, hW⟩, ⟨_, hrelB, hB⟩⟩ :=
                                             mkCp0Mid ht₂ hfind₂ hsk₂ hskEq₂ hout₂ hb0Eq₂ hinn₂ hb1Eq₂ hb2 hsp2 hocc₂ hcpOk hlg0 hk₀₁ hlg1 h0lt higb2
                                           obtain ⟨xs1, idx1, hcta1, _, hw1⟩ :=
                                             mkInnerBar ht₁ hfind₁ hsk₁ hskEq₁ hout₁ hb0Eq₁ hinn₁ hb1Eq₁ hb1 hlg0 hk₀₁ hlg1 hk₁₁ higb1
-                                          exact Or.inl (Or.inr (DrfSummary.syncBefore_of_tagged_two_hops htidC hc1
-                                            ⟨ht1', by simp [he2T, hcT, hp1, hit1]⟩ hctaM hW (Or.inl ⟨0, rfl⟩) hB hleWB
+                                          exact Or.inl (Or.inr (DrfSummary.syncBefore_of_tagged_two_hops htidC hc1 hrelC
+                                            ⟨ht1', by simp [he2T, hcT, hp1, hit1]⟩ hctaM hW hcpW (Or.inl ⟨0, rfl⟩) hB hrelB hleWB
                                             hcta1 hw1 (Or.inr rfl) ⟨rfl, rfl, by rw [hsp1, hit1E]; exact progPosLt_inner_same_p hltP1⟩
-                                            (le_refl _) (by exact_mod_cast hR_in_le_in_le k₀₁ 0 iIdx k₁₁ iIdx (Nat.zero_le _) (fun _ => le_refl _)) hE hN hG1))
+                                            (le_refl _) (by exact_mod_cast hR_in_le_in_le k₀₁ 0 iIdx k₁₁ iIdx (Nat.zero_le _) (fun _ => le_refl _)) hE
+                                            (Or.inl rfl)
+                                            (Or.inr (Or.inr ⟨rfl, fun htLt => S.sync.roundPrev_of_noExplicitWaitRound L cid M₀ cuts hdyn.1 hno ⟨t₁, htLt⟩⟩))
+                                            (fun h₁ h₂ => by simp [h₁, h₂] at hproxy21)))
                                       · simp only [Bool.and_eq_true, Bool.not_eq_true'] at hsameOut
                                         obtain ⟨⟨⟨⟨hnotI1, hisI2⟩, himp12⟩, haft2⟩, hsrc⟩ := hsameOut
                                         obtain ⟨p1', hsp1, hit1E, hbefI1, hcp01⟩ := houtS₁ hnotI1
@@ -5673,22 +5727,26 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                             mkInnerBar ht₁ hfind₁ hsk₁ hskEq₁ hout₁ hb0Eq₁ hinn₁ hb1Eq₁ hb1 hlg0 hk₀₁ hlg1 hk₁₂ higb2
                                           obtain ⟨xs2, idx2, hcta2, _, hw2⟩ :=
                                             mkInnerBar ht₂ hfind₂ hsk₂ hskEq₂ hout₂ hb0Eq₂ hinn₂ hb1Eq₂ hb2 hlg0 hk₀₁ hlg1 hk₁₂ higb2
-                                          exact Or.inl (Or.inl (DrfSummary.syncBefore_of_tagged_one_hop hcta1 hc1
+                                          exact Or.inl (Or.inl (DrfSummary.syncBefore_of_tagged_one_hop hcta1 hc1 rfl
                                             ⟨rfl, by simp [he1F, hsp1, hit1E]; exact Or.inl (progPosLt_outer_same_p rfl (by simp [List.lookup]) hltL1)⟩
                                             hcta2 hw2 (Or.inr rfl) ⟨rfl, rfl, by rw [hsp2, hit2E]; exact progPosLt_inner_same_p hltP2⟩
-                                            (le_refl _) hE hN hG1))
+                                            (le_refl _) hE (Or.inl rfl)
+                                            (fun h₁ h₂ => by simp [h₁, h₂] at hproxy12)))
                                         | true =>
                                           simp only [↓reduceIte] at hsrc
                                           obtain ⟨ibp1, igb1, hb1, h0lt, higb1, hcpOk⟩ := hcp01 iIdx hsrc
                                           subst hit1E
-                                          obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, he1T, hleWB, htidC, hc1, ht1', hcT, hp1, hit1, hctaM, ⟨_, hW⟩, ⟨_, hB⟩⟩ :=
+                                          obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, he1T, hleWB, htidC, hc1, ht1', hcT, hrelC, hp1, hit1, hctaM, ⟨_, hcpW, hW⟩, ⟨_, hrelB, hB⟩⟩ :=
                                             mkCp0Mid ht₁ hfind₁ hsk₁ hskEq₁ hout₁ hb0Eq₁ hinn₁ hb1Eq₁ hb1 hsp1 hocc₁ hcpOk hlg0 hk₀₁ hlg1 h0lt higb1
                                           obtain ⟨xs2, idx2, hcta2, _, hw2⟩ :=
                                             mkInnerBar ht₂ hfind₂ hsk₂ hskEq₂ hout₂ hb0Eq₂ hinn₂ hb1Eq₂ hb2 hlg0 hk₀₁ hlg1 hk₁₂ higb2
-                                          exact Or.inl (Or.inl (DrfSummary.syncBefore_of_tagged_two_hops htidC hc1
-                                            ⟨ht1', by simp [he1T, hcT, hp1, hit1]⟩ hctaM hW (Or.inl ⟨0, rfl⟩) hB hleWB
+                                          exact Or.inl (Or.inl (DrfSummary.syncBefore_of_tagged_two_hops htidC hc1 hrelC
+                                            ⟨ht1', by simp [he1T, hcT, hp1, hit1]⟩ hctaM hW hcpW (Or.inl ⟨0, rfl⟩) hB hrelB hleWB
                                             hcta2 hw2 (Or.inr rfl) ⟨rfl, rfl, by rw [hsp2, hit2E]; exact progPosLt_inner_same_p hltP2⟩
-                                            (le_refl _) (by exact_mod_cast hR_in_le_in_le k₀₁ 0 iIdx k₁₂ iIdx (Nat.zero_le _) (fun _ => le_refl _)) hE hN hG1))
+                                            (le_refl _) (by exact_mod_cast hR_in_le_in_le k₀₁ 0 iIdx k₁₂ iIdx (Nat.zero_le _) (fun _ => le_refl _)) hE
+                                            (Or.inl rfl)
+                                            (Or.inr (Or.inr ⟨rfl, fun htLt => S.sync.roundPrev_of_noExplicitWaitRound L cid M₀ cuts hdyn.1 hno ⟨t₂, htLt⟩⟩))
+                                            (fun h₁ h₂ => by simp [h₁, h₂] at hproxy12)))
                                     | sameInner fwdIn bwdIn smIn =>
                                       simp only [Bool.and_eq_true, Bool.or_eq_true] at hsameOut
                                       obtain ⟨⟨⟨⟨⟨hisI1, hisI2⟩, hlg1Or⟩, hfwdIn⟩, hbwdIn⟩, hsmIn⟩ := hsameOut
@@ -5730,12 +5788,13 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                               ∃ ibp igb, bSkel1b[iIdx]? = some (.bar ibp igb) ∧ pb' > ibp ∧
                                                 evalInt (iterListEnv (cutThreadEnv cuts L cid 0) [(1, k₁b), (0, k₀₁)]) M₀ igb = some 1) →
                                             k₁a < k₁b →
+                                            (xa.async || !xb.async) = true →
                                             checkInnerCrossOne xa xb da db icr = true →
                                             S.SyncBefore L cid M₀ cuts xa ta [(1, k₁a), (0, k₀₁)] xb tb [(1, k₁b), (0, k₀₁)] := by
                                         intro xa xb da db ta pa tb pb k₁a k₁b pa' pb' grpa grpb ska skb bSkel0a bSkel0b bSkel1a bSkel1b
                                           body0a body0b body1a body1b lp0a lp0b lp1a lp1b f0a f0b f1a f1b icr
                                           hta htb hfa hfb hska hskb hskeqa hskeqb houta houtb hb0a hb0b hinna hinnb hb1a hb1b
-                                          hspa hspb hocca hoccb hk₁b hnla hcp1a haftb hlt1 hicr
+                                          hspa hspb hocca hoccb hk₁b hnla hcp1a haftb hlt1 hproxyab hicr
                                         cases icr with
                                         | syncViaBar iIdx =>
                                           simp only [checkInnerCrossOne, Bool.and_eq_true, Bool.not_eq_true'] at hicr
@@ -5747,29 +5806,33 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                             mkInnerBar hta hfa hska hskeqa houta hb0a hinna hb1a hba hlg0 hk₀₁ hlg1 hk₁b higbb
                                           obtain ⟨xsb, idxb, hctab, _, hwb⟩ :=
                                             mkInnerBar htb hfb hskb hskeqb houtb hb0b hinnb hb1b hbb hlg0 hk₀₁ hlg1 hk₁b higbb
-                                          exact DrfSummary.syncBefore_of_tagged_one_hop hctaa hca
+                                          exact DrfSummary.syncBefore_of_tagged_one_hop hctaa hca rfl
                                             ⟨rfl, by simp [heaF, hspa]; exact progPosLe_inner_lt hlt1⟩
                                             hctab hwb (Or.inr rfl) ⟨rfl, rfl, by rw [hspb]; exact progPosLt_inner_same_p hltPb⟩
-                                            (le_refl _) hE hN hG1
+                                            (le_refl _) hE (Or.inl rfl)
+                                            (fun h₁ h₂ => by simp [h₁, h₂] at hproxyab)
                                         | cpD1ViaBar iIdx₁ iIdx₂ =>
                                           simp only [checkInnerCrossOne, Bool.and_eq_true, decide_eq_true_eq] at hicr
                                           obtain ⟨⟨⟨hnlT, hidxLe⟩, hcp1⟩, haft⟩ := hicr
                                           have hk₁as := hnla hnlT
                                           obtain ⟨ibpa, igba, hba, higba, hcpOk⟩ := hcp1a iIdx₁ hcp1
                                           obtain ⟨ibpb, igbb, hbb, hltPb, higbb⟩ := haftb iIdx₂ haft
-                                          obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, heaT, hleWB, htidC, hc1, ht1', hcT, hp1, hit1, hctaM, ⟨_, hW⟩, ⟨_, hB⟩⟩ :=
+                                          obtain ⟨tidC, xsC, tagC, xsM, idxW, idxB, o₁, heaT, hleWB, htidC, hc1, ht1', hcT, hrelC, hp1, hit1, hctaM, ⟨_, hcpW, hW⟩, ⟨_, hrelB, hB⟩⟩ :=
                                             mkCp1Mid hta hfa hska hskeqa houta hb0a hinna hb1a hba hspa hocca hcpOk hlg0 hk₀₁ hlg1 hk₁as higba
                                           obtain ⟨xsb, idxb, hctab, _, hwb⟩ :=
                                             mkInnerBar htb hfb hskb hskeqb houtb hb0b hinnb hb1b hbb hlg0 hk₀₁ hlg1 hk₁b higbb
-                                          exact DrfSummary.syncBefore_of_tagged_two_hops htidC hc1
-                                            ⟨ht1', by simp [heaT, hcT, hp1, hit1]⟩ hctaM hW (Or.inl ⟨0, rfl⟩) hB hleWB
+                                          exact DrfSummary.syncBefore_of_tagged_two_hops htidC hc1 hrelC
+                                            ⟨ht1', by simp [heaT, hcT, hp1, hit1]⟩ hctaM hW hcpW (Or.inl ⟨0, rfl⟩) hB hrelB hleWB
                                             hctab hwb (Or.inr rfl) ⟨rfl, rfl, by rw [hspb]; exact progPosLt_inner_same_p hltPb⟩
-                                            (le_refl _) (by exact_mod_cast hR_in_le_in_le k₀₁ (k₁a + 1) iIdx₁ k₁b iIdx₂ (Nat.succ_le_of_lt hlt1) (fun _ => hidxLe)) hE hN hG1
+                                            (le_refl _) (by exact_mod_cast hR_in_le_in_le k₀₁ (k₁a + 1) iIdx₁ k₁b iIdx₂ (Nat.succ_le_of_lt hlt1) (fun _ => hidxLe)) hE
+                                            (Or.inl rfl)
+                                            (Or.inr (Or.inr ⟨rfl, fun htLt => S.sync.roundPrev_of_noExplicitWaitRound L cid M₀ cuts hdyn.1 hno ⟨tb, htLt⟩⟩))
+                                            (fun h₁ h₂ => by simp [h₁, h₂] at hproxyab)
                                       subst hit1E; subst hit2E
                                       rcases Nat.lt_trichotomy k₁₁ k₁₂ with hlt1 | rfl | hgt1
                                       · exact Or.inl (Or.inl (dischargeInnerCross ht₁ ht₂ hfind₁ hfind₂ hsk₁ hsk₂ hskEq₁ hskEq₂
                                           hout₁ hout₂ hb0Eq₁ hb0Eq₂ hinn₁ hinn₂ hb1Eq₁ hb1Eq₂ hsp1 hsp2 hocc₁ hocc₂ hk₁₂
-                                          (fun h => (hnl1Fn h).1) hcp11 haftI2 hlt1 hfwdIn))
+                                          (fun h => (hnl1Fn h).1) hcp11 haftI2 hlt1 hproxy12 hfwdIn))
                                       · -- Same inner iteration `(k₀₁, k₁₁)`!
                                         cases smIn with
                                         | bar dir iIdx =>
@@ -5781,10 +5844,11 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                               mkInnerBar ht₂ hfind₂ hsk₂ hskEq₂ hout₂ hb0Eq₂ hinn₂ hb1Eq₂ hb2 hlg0 hk₀₁ hlg1 hk₁₁ higb2
                                             obtain ⟨xs1, idx1, hcta1, _, hw1⟩ :=
                                               mkInnerBar ht₁ hfind₁ hsk₁ hskEq₁ hout₁ hb0Eq₁ hinn₁ hb1Eq₁ hb1 hlg0 hk₀₁ hlg1 hk₁₁ higb1
-                                            exact Or.inl (Or.inr (DrfSummary.syncBefore_of_tagged_one_hop hcta2 hc2
+                                            exact Or.inl (Or.inr (DrfSummary.syncBefore_of_tagged_one_hop hcta2 hc2 rfl
                                               ⟨rfl, by simp [he2F, hsp2]; exact progPosLe_inner_same_p hle2⟩
                                               hcta1 hw1 (Or.inr rfl) ⟨rfl, rfl, by rw [hsp1]; exact progPosLt_inner_same_p hlt1'⟩
-                                              (le_refl _) hE hN hG1))
+                                              (le_refl _) hE (Or.inl rfl)
+                                              (fun h₁ h₂ => by simp [h₁, h₂] at hproxy21)))
                                           · simp only [Bool.and_eq_true] at hsmIn
                                             obtain ⟨ibp1, igb1, hb1, he1F, hle1, higb1⟩ := hbefI1 iIdx hsmIn.1
                                             obtain ⟨ibp2, igb2, hb2, hlt2', higb2⟩ := haftI2 iIdx hsmIn.2
@@ -5792,10 +5856,11 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                               mkInnerBar ht₁ hfind₁ hsk₁ hskEq₁ hout₁ hb0Eq₁ hinn₁ hb1Eq₁ hb1 hlg0 hk₀₁ hlg1 hk₁₁ higb1
                                             obtain ⟨xs2, idx2, hcta2, _, hw2⟩ :=
                                               mkInnerBar ht₂ hfind₂ hsk₂ hskEq₂ hout₂ hb0Eq₂ hinn₂ hb1Eq₂ hb2 hlg0 hk₀₁ hlg1 hk₁₁ higb2
-                                            exact Or.inl (Or.inl (DrfSummary.syncBefore_of_tagged_one_hop hcta1 hc1
+                                            exact Or.inl (Or.inl (DrfSummary.syncBefore_of_tagged_one_hop hcta1 hc1 rfl
                                               ⟨rfl, by simp [he1F, hsp1]; exact progPosLe_inner_same_p hle1⟩
                                               hcta2 hw2 (Or.inr rfl) ⟨rfl, rfl, by rw [hsp2]; exact progPosLt_inner_same_p hlt2'⟩
-                                              (le_refl _) hE hN hG1))
+                                              (le_refl _) hE (Or.inl rfl)
+                                              (fun h₁ h₂ => by simp [h₁, h₂] at hproxy12)))
                                         | intervalDisj =>
                                           cases ho₁ : row₁.iv? with
                                           | none => rw [ho₁] at hsmIn; cases hsmIn
@@ -5859,7 +5924,7 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                           exact handleSplit true diff sm (fun _ => rfl) hsmIn
                                       · exact Or.inl (Or.inr (dischargeInnerCross ht₂ ht₁ hfind₂ hfind₁ hsk₂ hsk₁ hskEq₂ hskEq₁
                                           hout₂ hout₁ hb0Eq₂ hb0Eq₁ hinn₂ hinn₁ hb1Eq₂ hb1Eq₁ hsp2 hsp1 hocc₂ hocc₁ hk₁₁
-                                          (fun h => (hnl2Fn h).1) hcp12 haftI1 hgt1 hbwdIn))
+                                          (fun h => (hnl2Fn h).1) hcp12 haftI1 hgt1 hproxy21 hbwdIn))
                                     | intervalDisj =>
                                       cases ho₁ : row₁.iv? with
                                       | none => rw [ho₁] at hsameOut; cases hsameOut
@@ -5888,7 +5953,7 @@ theorem DrfSummary.trackedSharedDRF_of_nestedRows {S : DrfSummary} {ms : MemSpec
                                       obtain ⟨_, _, hit2E, _, _⟩ := houtS₂ hnotI2
                                       exact handleSplit true diff sm (fun _ => by rw [hit1E, hit2E]) hspOk
                                   · exact Or.inl (Or.inr (dischargeOuterCross ht₂ ht₁ hfind₂ hfind₁ hsk₂ hsk₁ hskEq₂ hskEq₁
-                                      hout₂ hout₁ hb0Eq₂ hb0Eq₁ hinn₂ hinn₁ hb1Eq₂ hb1Eq₁ hnd₂ hnd₁ hocc₂ hocc₁ hl0₂ hl0₁ hgt0 hbwd))
+                                      hout₂ hout₁ hb0Eq₂ hb0Eq₁ hinn₂ hinn₁ hb1Eq₂ hb1Eq₁ hnd₂ hnd₁ hocc₂ hocc₁ hl0₂ hl0₁ hgt0 hproxy21 hbwd))
 
 /-! ## 6. General `SyncModel.Before` Disproof Helper for Unwaited Async Copies -/
 
@@ -6111,7 +6176,7 @@ private theorem evalItemsTagged_body0_unwaited
                 (({ issuerTid := t, path := [lp0, p], iters := [(0, 0)], isCopy := false }, .contrib (barObjId 0) 1, 0, true) ::
                   (DlfSummary.evalItemsTagged t (cutThreadEnv cuts L cid t) M₀ [lp0] [(0, 0)] tl).1,
                  (DlfSummary.evalItemsTagged t (cutThreadEnv cuts L cid t) M₀ [lp0] [(0, 0)] tl).2) := by
-              simp [DlfSummary.evalItemsTagged, hgd']
+              simp [DlfSummary.evalItemsTagged, SyncOpSym.ctaReleasing, hgd']
             rw [hstep]
             refine ⟨fun x hx => ?_, hconsND _ rfl, ihC⟩
             rcases List.mem_cons.mp hx with rfl | htl
@@ -6148,12 +6213,12 @@ private theorem evalItemsTagged_body0_unwaited
                 have hnf : ¬ (p < p₁) := by omega
                 simp only [hnf, ↓reduceIte, decide_eq_true_eq] at hkBnd; omega
               have hstep : DlfSummary.evalItemsTagged t (cutThreadEnv cuts L cid t) M₀ [lp0] [(0, 0)] (.op s p g (.cpIssue sl gr) num :: tl) =
-                  (({ issuerTid := t, path := [lp0, p], iters := [(0, 0)], isCopy := false }, .contrib (copyObjId (2 * (k1 * 1024 + t))) 1, 0, false) ::
+                  (({ issuerTid := t, path := [lp0, p], iters := [(0, 0)], isCopy := false, releasing := false }, .contrib (copyObjId (2 * (k1 * 1024 + t))) 1, 0, false) ::
                     (DlfSummary.evalItemsTagged t (cutThreadEnv cuts L cid t) M₀ [lp0] [(0, 0)] tl).1,
                    [({ issuerTid := t, path := [lp0, p], iters := [(0, 0)], isCopy := true }, .waitParity (copyObjId (2 * (k1 * 1024 + t))) 0, 0),
                     ({ issuerTid := t, path := [lp0, p], iters := [(0, 0)], isCopy := true }, .contrib (copyObjId (2 * (k1 * 1024 + t) + 1)) 1, 0)] ::
                     (DlfSummary.evalItemsTagged t (cutThreadEnv cuts L cid t) M₀ [lp0] [(0, 0)] tl).2) := by
-                simp [DlfSummary.evalItemsTagged, hgd', hslEq, hgrEq]
+                simp [DlfSummary.evalItemsTagged, SyncOpSym.ctaReleasing, hgd', hslEq, hgrEq]
               rw [hstep]
               refine ⟨fun x hx => ?_, hconsND _ rfl, fun cp hcp => ?_⟩
               · rcases List.mem_cons.mp hx with rfl | htl
@@ -6183,7 +6248,7 @@ private theorem evalItemsTagged_body0_unwaited
                 (({ issuerTid := t, path := [lp0, p], iters := [(0, 0)], isCopy := false }, .waitParity (copyObjId (2 * (k * 1024 + t) + 1)) 0, 0, false) ::
                   (DlfSummary.evalItemsTagged t (cutThreadEnv cuts L cid t) M₀ [lp0] [(0, 0)] tl).1,
                  (DlfSummary.evalItemsTagged t (cutThreadEnv cuts L cid t) M₀ [lp0] [(0, 0)] tl).2) := by
-              simp [DlfSummary.evalItemsTagged, hgd', hgrEq]
+              simp [DlfSummary.evalItemsTagged, SyncOpSym.ctaReleasing, hgd', hgrEq]
             rw [hstep]
             refine ⟨fun x hx => ?_, hconsND _ rfl, ihC⟩
             rcases List.mem_cons.mp hx with rfl | htl
@@ -6440,7 +6505,7 @@ theorem not_syncHbOrdered_of_unwaited_outer_copy
         exact ⟨xs, act, n, rfl, h2⟩
   rcases hhb with h12 | h21
   · -- Direction 1: `¬ SyncBefore a₁ t₁ [(0,0)] a₂ t₂ [(0,0)]`
-    rcases h12 with ⟨he1F, _⟩ | ⟨c, w, hdoneC, ⟨tagW, htw, _, hctaW, _⟩, hbef⟩
+    rcases h12 with ⟨he1F, _⟩ | ⟨c, w, hdoneC, ⟨tagW, htw, _, hctaW, _⟩, hbef, _⟩
     · rw [he1] at he1F; cases he1F
     · have hcopyTag : ∃ tagC, S.sync.eventTag? L cid M₀ cuts c = some tagC ∧
           tagC.isCopy = true ∧ tagC.path = [lp0, p₁] := by
@@ -6549,9 +6614,9 @@ theorem not_syncHbOrdered_of_unwaited_outer_copy
                     · simp only [Option.some.injEq] at hwy
                       rw [hoEq] at hwy; simp [copyObjId] at hwy; omega
                     · cases hwy
-      exact not_before_of_closed hncw Q₁ hclosed1 hQ1c hQ1w hbef
+      exact not_before_of_closed hncw Q₁ hclosed1 hQ1c hQ1w hbef.to_before
   · -- Direction 2: `¬ SyncBefore a₂ t₂ [(0,0)] a₁ t₁ [(0,0)]`
-    rcases h21 with ⟨_, _, _, hpo⟩ | ⟨c, w, ⟨tagC, htc, _, hctaC⟩ | ⟨he2T, _⟩ | ⟨he2T, _⟩, ⟨tagW, htw, _, hctaW, hltW⟩, hbef⟩
+    rcases h21 with ⟨_, _, _, hpo, _⟩ | ⟨c, w, ⟨tagC, htc, _, hctaC⟩ | ⟨he2T, _⟩ | ⟨he2T, _⟩, ⟨tagW, htw, _, hctaW, hltW⟩, hbef, _⟩
     · rw [hsp1, hsp2] at hpo
       unfold ProgramOrderLt at hpo
       rcases hpo with h1 | ⟨h1, _⟩
@@ -6580,7 +6645,7 @@ theorem not_syncHbOrdered_of_unwaited_outer_copy
       obtain ⟨hitC, qC, hqC⟩ := htagQ c tagC htc
       obtain ⟨hitW, qW, hqW⟩ := htagQ w tagW htw
       have hqCge : p₁ ≤ qC := by
-        have hle := hctaC.2
+        have hle := hctaC.2.2
         rw [hitC, hqC] at hle
         rcases hle with hlt | hEq
         · have := programPosLt_pair0_iff.mp hlt; omega
@@ -6694,7 +6759,7 @@ theorem not_syncHbOrdered_of_unwaited_outer_copy
                       · simp only [Option.some.injEq] at hcx
                         simp [copyObjId] at hcx; omega
                 · cases hwy
-      exact not_before_of_closed hncw Q₂ hclosed2 hQ2c hQ2w hbef
+      exact not_before_of_closed hncw Q₂ hclosed2 hQ2c hQ2w hbef.to_before
 
 end NestedBarLoopDrfCore
 

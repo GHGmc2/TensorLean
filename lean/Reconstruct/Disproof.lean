@@ -691,7 +691,7 @@ def evalItemsWithWarp (tid : Nat) (env : Var → Option (Val 𝕜)) (M₀ : Mem 
             ([(.contrib (barObjId id) 1, 0, true)], [])
           | .barArrive id _ =>
             ([(.contrib (barObjId id) 1, nVal, false)], [])
-          | .mbarArrive b c _ =>
+          | .mbarArrive b c _ _ =>
             let amt := ((evalInt envI M₀ c).getD 1).toNat
             ([(.contrib (mbarObjId b) (max 1 amt), nVal, false)], [])
           | .mbarExpectTx _ _ => ([], [])
@@ -1417,7 +1417,7 @@ def evalItemsListNoTid (warpId : Nat) (nctaid cid : Dim3) (params : List (Nat ×
             ([(.contrib (barObjId id) 1, 0, true)], [])
           | .barArrive id _ =>
             ([(.contrib (barObjId id) 1, nVal, false)], [])
-          | .mbarArrive b c _ =>
+          | .mbarArrive b c _ _ =>
             let amt := ((evalSymWithCarried envI carried c).getD 1).toNat
             ([(.contrib (mbarObjId b) (max 1 amt), nVal, false)], [])
           | .mbarExpectTx _ _ => ([], [])
@@ -1477,7 +1477,7 @@ def checkItemsListNoTid (nctaid cid : Dim3) (params : List (Nat × Width × ℤ)
         else
           checkSymInt envI carried numTerm &&
           match op with
-          | .mbarArrive _ c _ => checkSymInt envI carried c
+          | .mbarArrive _ c _ _ => checkSymInt envI carried c
           | .mbarWaitParity _ par => checkSymInt envI carried par
           | _ => true
       | .loop depth _ _ guard trips _ body =>
@@ -1569,7 +1569,7 @@ theorem evalItemsWithWarp_eq_noTidFuel {𝕜 : Type} [Field 𝕜] [LinearOrder �
             obtain ⟨hnum, hop⟩ := hcur
             rw [evalInt_eq_eval_of_checkSymInt (M₀ := M₀) (tid := tid) hparams hnum]
             cases op with
-            | mbarArrive b c tx =>
+            | mbarArrive b c tx _ =>
               dsimp only at hop ⊢
               rw [evalInt_eq_eval_of_checkSymInt (M₀ := M₀) (tid := tid) hparams hop]
             | mbarWaitParity b par =>

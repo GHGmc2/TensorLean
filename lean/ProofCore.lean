@@ -8,7 +8,6 @@ import PtxSem.Symbolic.ReadExp
 import PtxSem.Symbolic.MetaTheory.TermEval
 import PtxSem.Symbolic.MetaTheory.ValueEval
 import PtxSem.Symbolic.MetaTheory.IntReading
-import PtxSem.Symbolic.MetaTheory.StepSound
 import PtxSem.Symbolic.MetaTheory.StepSoundVal
 import PtxSem.Symbolic.MetaTheory.GridSoundVal
 import PtxSem.Symbolic.MetaTheory.LoopSound

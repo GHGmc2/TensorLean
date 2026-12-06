@@ -3075,22 +3075,20 @@ theorem bar1_le_bar1 (H : AsyncLoopExecution G s numIters) {k1 k2 : Nat}
     · rw [heq]; exact hstep
     · exact G.baseCausality_trans hprev hstep
 
-/-- Event-occurrence predicate for an executed shared-memory instruction at `site` in `AsyncLoopExecution`. -/
+/-- Event-occurrence predicate for an executed shared-memory instruction at `site` in `AsyncLoopExecution`.
+Per PTX ISA §9.7.10.28.3.1, non-bulk `cp.async` executes in the generic proxy, matching `ld.shared`. -/
 def MemEventAt (H : AsyncLoopExecution G s numIters)
     (e : Ev) (site : Nat) (isAsyncWrite isGenRead : Bool) (k : Nat) : Prop :=
   (isAsyncWrite = true →
-    G.isWrite e ∧
-    (site < s.proCommit → 0 < numIters →
-      ∃ f, G.fenceCovers f e ∧ G.baseCausality e f ∧ G.baseCausality f (H.bar0Ev 0)) ∧
+    G.isWrite e ∧ G.proxyOf e = some .generic ∧
+    (site < s.proCommit → 0 < numIters → G.baseCausality e (H.bar0Ev 0)) ∧
     (s.bar0 < site ∧ site < s.commit1 →
-      k < numIters ∧ G.baseCausality (H.bar0Ev k) e ∧
-      ∃ f, G.fenceCovers f e ∧ G.baseCausality e f ∧ G.baseCausality f (H.bar1Ev k)) ∧
+      k < numIters ∧ G.baseCausality (H.bar0Ev k) e ∧ G.baseCausality e (H.bar1Ev k)) ∧
     (s.bar1 < site ∧ site < s.commit2 →
       k < numIters ∧ G.baseCausality (H.bar1Ev k) e ∧
-      (k + 1 < numIters →
-        ∃ f, G.fenceCovers f e ∧ G.baseCausality e f ∧ G.baseCausality f (H.bar0Ev (k + 1))))) ∧
+      (k + 1 < numIters → G.baseCausality e (H.bar0Ev (k + 1))))) ∧
   (isGenRead = true →
-    G.isRead e ∧ ¬ G.isWrite e ∧
+    G.isRead e ∧ ¬ G.isWrite e ∧ G.proxyOf e = some .generic ∧
     (s.bar0 < site ∧ site ≤ s.loopEnd →
       k < numIters ∧ G.baseCausality (H.bar0Ev k) e ∧
       (k + 1 < numIters → G.baseCausality e (H.bar0Ev (k + 1)))) ∧
@@ -3108,37 +3106,35 @@ private theorem dir_ppBaseCausality (H : AsyncLoopExecution G s numIters)
   unfold AsyncPipelineLoopSpec.wf at hs_wf
   simp only [Bool.and_eq_true, nat_ble_true_iff] at hs_wf
   obtain ⟨⟨⟨⟨⟨⟨⟨h_pl, h_lw0⟩, h_w0b0⟩, h_b0c1⟩, h_c1w1⟩, h_w1b1⟩, h_b1c2⟩, h_c2le⟩ := hs_wf
-  obtain ⟨hw_is, hproW, hs1W, hs2W⟩ := hW.1 rfl
-  obtain ⟨hr_is, hr_nw, hloopR, hs1R, hs2R⟩ := hR.2 rfl
+  obtain ⟨_, hpxW, hproW, hs1W, hs2W⟩ := hW.1 rfl
+  obtain ⟨_, _, hpxR, hloopR, hs1R, hs2R⟩ := hR.2 rfl
   unfold checkAsyncPipelinePairDir at hdir
   simp only [Bool.or_eq_true, Bool.and_eq_true, nat_ble_true_iff] at hdir
   rcases hdir with (⟨⟨hw1, hr1⟩, hr2⟩ | ⟨⟨⟨hw1, hw2⟩, hr1⟩, hr2⟩) | ⟨⟨⟨hw1, hw2⟩, hr1⟩, hr2⟩
   · -- Case 1: Prologue cp.async write vs Loop shared read
     obtain ⟨hkR, hbar0_eR, _⟩ := hloopR ⟨by omega, hr2⟩
-    obtain ⟨f, hfc, heW_f, hf_b0⟩ := hproW (by omega) (by omega)
-    have hf_bR : G.baseCausality f (H.bar0Ev kR) := by
+    have heW_b0 := hproW (by omega) (by omega)
+    have heW_bR : G.baseCausality eW (H.bar0Ev kR) := by
       rcases H.bar0_le_bar0 (Nat.zero_le kR) hkR with heq | hlt
-      · rw [← heq]; exact hf_b0
-      · exact G.baseCausality_trans hf_b0 hlt
-    have hf_eR : G.baseCausality f eR := G.baseCausality_trans hf_bR hbar0_eR
-    exact Or.inl ⟨G.baseCausality_trans heW_f hf_eR, Or.inr (Or.inr (Or.inl ⟨f, hfc, heW_f, hf_eR⟩))⟩
+      · rw [← heq]; exact heW_b0
+      · exact G.baseCausality_trans heW_b0 hlt
+    exact Or.inl ⟨G.baseCausality_trans heW_bR hbar0_eR, Or.inl ⟨hpxW, hpxR⟩⟩
   · -- Case 2: Stage-1 cp.async write vs Stage-2 shared read
-    obtain ⟨hkW, hb0_eW, f, hfc, heW_f, hf_b1W⟩ := hs1W ⟨by omega, by omega⟩
+    obtain ⟨hkW, hb0_eW, heW_b1W⟩ := hs1W ⟨by omega, by omega⟩
     obtain ⟨hkR, _, heR_next_b0⟩ := hloopR ⟨by omega, hr2⟩
     have hb1_eR := hs2R ⟨by omega, hr2⟩
     by_cases hle : kW ≤ kR
-    · have hf_b1R : G.baseCausality f (H.bar1Ev kR) := by
+    · have heW_b1R : G.baseCausality eW (H.bar1Ev kR) := by
         rcases H.bar1_le_bar1 hle hkR with heq | hlt
-        · rw [← heq]; exact hf_b1W
-        · exact G.baseCausality_trans hf_b1W hlt
-      have hf_eR : G.baseCausality f eR := G.baseCausality_trans hf_b1R hb1_eR
-      exact Or.inl ⟨G.baseCausality_trans heW_f hf_eR, Or.inr (Or.inr (Or.inl ⟨f, hfc, heW_f, hf_eR⟩))⟩
+        · rw [← heq]; exact heW_b1W
+        · exact G.baseCausality_trans heW_b1W hlt
+      exact Or.inl ⟨G.baseCausality_trans heW_b1R hb1_eR, Or.inl ⟨hpxW, hpxR⟩⟩
     · have heR_b0next : G.baseCausality eR (H.bar0Ev (kR + 1)) := heR_next_b0 (by omega)
       have heR_b0W : G.baseCausality eR (H.bar0Ev kW) := by
         rcases H.bar0_le_bar0 (by omega : kR + 1 ≤ kW) hkW with heq | hlt
         · rw [← heq]; exact heR_b0next
         · exact G.baseCausality_trans heR_b0next hlt
-      exact Or.inr ⟨G.baseCausality_trans heR_b0W hb0_eW, Or.inr (Or.inr (Or.inr ⟨hr_is, hr_nw, hw_is⟩))⟩
+      exact Or.inr ⟨G.baseCausality_trans heR_b0W hb0_eW, Or.inl ⟨hpxR, hpxW⟩⟩
   · -- Case 3: Stage-2 cp.async write vs Stage-1 shared read
     obtain ⟨hkW, hb1_eW, heW_next⟩ := hs2W ⟨by omega, by omega⟩
     obtain ⟨hkR, hb0_eR, _⟩ := hloopR ⟨by omega, by omega⟩
@@ -3148,14 +3144,13 @@ private theorem dir_ppBaseCausality (H : AsyncLoopExecution G s numIters)
         rcases H.bar1_le_bar1 hle hkW with heq | hlt
         · rw [← heq]; exact heR_b1R
         · exact G.baseCausality_trans heR_b1R hlt
-      exact Or.inr ⟨G.baseCausality_trans heR_b1W hb1_eW, Or.inr (Or.inr (Or.inr ⟨hr_is, hr_nw, hw_is⟩))⟩
-    · obtain ⟨f, hfc, heW_f, hf_b0next⟩ := heW_next (by omega)
-      have hf_b0R : G.baseCausality f (H.bar0Ev kR) := by
+      exact Or.inr ⟨G.baseCausality_trans heR_b1W hb1_eW, Or.inl ⟨hpxR, hpxW⟩⟩
+    · have heW_b0next := heW_next (by omega)
+      have heW_b0R : G.baseCausality eW (H.bar0Ev kR) := by
         rcases H.bar0_le_bar0 (by omega : kW + 1 ≤ kR) hkR with heq | hlt
-        · rw [← heq]; exact hf_b0next
-        · exact G.baseCausality_trans hf_b0next hlt
-      have hf_eR : G.baseCausality f eR := G.baseCausality_trans hf_b0R hb0_eR
-      exact Or.inl ⟨G.baseCausality_trans heW_f hf_eR, Or.inr (Or.inr (Or.inl ⟨f, hfc, heW_f, hf_eR⟩))⟩
+        · rw [← heq]; exact heW_b0next
+        · exact G.baseCausality_trans heW_b0next hlt
+      exact Or.inl ⟨G.baseCausality_trans heW_b0R hb0_eR, Or.inl ⟨hpxW, hpxR⟩⟩
 
 end AsyncLoopExecution
 

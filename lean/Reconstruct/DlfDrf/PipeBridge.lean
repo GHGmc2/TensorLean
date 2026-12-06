@@ -2728,7 +2728,7 @@ def matchSyncOp (D : AffDom) (tmapVals : List (Nat × ℤ)) (iterBind? : Option 
                  aff3EqAff eN num₁ && aff3EqAff eN num₂ then some rest else none
             | _ => none
         | _ => none
-      | .mbarArrive b c _ =>
+      | .mbarArrive b c _ _ =>
         match evalSymVal D tmapVals iterBind? atoms fuel c, evalSymVal D tmapVals iterBind? atoms fuel numTerm with
         | some vc, some (.aff eN) =>
           match vc.asConst? with
@@ -2995,7 +2995,7 @@ private theorem matchOpsOnly_sound {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜]
                               by simp [DlfSummary.evalItemsOpt, henvI, hgEv, hzg, hg1, evalAffOps, AffOp.evalAct]⟩
                           · rw [if_neg hc] at hf; cases hf
                     | _ => rw [hvn] at hm; cases hm
-                | mbarArrive b c tx =>
+                | mbarArrive b c tx _ =>
                   dsimp only at hm
                   cases hvc : evalSymVal D tmapVals iterBind? atoms fuel c with
                   | none => rw [hvc] at hm; cases hm

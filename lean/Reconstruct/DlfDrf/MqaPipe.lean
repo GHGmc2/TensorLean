@@ -80,7 +80,7 @@ def evalItemsExtRV (folds : List CarriedFoldSpec) (hasRed : Bool)
             ([(.contrib (barObjId id) 1, 0, true)], [])
           | .barArrive id _ =>
             ([(.contrib (barObjId id) 1, nVal, false)], [])
-          | .mbarArrive b c _ =>
+          | .mbarArrive b c _ _ =>
             let amt := ((ev envI M₀ c).getD 1).toNat
             ([(.contrib (mbarObjId b) (max 1 amt), nVal, false)], [])
           | .mbarExpectTx _ _ =>
@@ -122,7 +122,7 @@ def evalItemsExtRV (folds : List CarriedFoldSpec) (hasRed : Bool)
             let bytes := max 1 ((ev envI M₀ bytesTerm).getD 1).toNat
             ([(.contrib cidObj 1, 0, false)],
              [[(.waitParity cidObj 0, 0), (.contrib (mbarObjId b) bytes, nVal)]])
-          | .mbarArriveDyn mTerm c _ =>
+          | .mbarArriveDyn mTerm c _ _ =>
             let b := ((ev envI M₀ mTerm).getD 0).toNat
             let amt := ((ev envI M₀ c).getD 1).toNat
             ([(.contrib (mbarObjId b) (max 1 amt), nVal, false)], [])
@@ -170,14 +170,16 @@ def evalItemsTaggedExtRV (folds : List CarriedFoldSpec) (hasRed : Bool)
           ([], [])
         else
           let nVal := (ev envI M₀ numTerm).getD 0
-          let tagCta : SyncActTag := ⟨tid, pathPfx ++ [place], iters, false⟩
-          let tagCopy : SyncActTag := ⟨tid, pathPfx ++ [place], iters, true⟩
+          let tagCta : SyncActTag :=
+            { issuerTid := tid, path := pathPfx ++ [place], iters, isCopy := false, releasing := op.ctaReleasing }
+          let tagCopy : SyncActTag :=
+            { issuerTid := tid, path := pathPfx ++ [place], iters, isCopy := true, releasing := true }
           match op with
           | .barSync id _ =>
             ([(tagCta, .contrib (barObjId id) 1, 0, true)], [])
           | .barArrive id _ =>
             ([(tagCta, .contrib (barObjId id) 1, nVal, false)], [])
-          | .mbarArrive b c _ =>
+          | .mbarArrive b c _ _ =>
             let amt := ((ev envI M₀ c).getD 1).toNat
             ([(tagCta, .contrib (mbarObjId b) (max 1 amt), nVal, false)], [])
           | .mbarExpectTx _ _ =>
@@ -220,7 +222,7 @@ def evalItemsTaggedExtRV (folds : List CarriedFoldSpec) (hasRed : Bool)
             let bytes := max 1 ((ev envI M₀ bytesTerm).getD 1).toNat
             ([(tagCta, .contrib cidObj 1, 0, false)],
              [[(tagCopy, .waitParity cidObj 0, 0), (tagCopy, .contrib (mbarObjId b) bytes, nVal)]])
-          | .mbarArriveDyn mTerm c _ =>
+          | .mbarArriveDyn mTerm c _ _ =>
             let b := ((ev envI M₀ mTerm).getD 0).toNat
             let amt := ((ev envI M₀ c).getD 1).toNat
             ([(tagCta, .contrib (mbarObjId b) (max 1 amt), nVal, false)], [])
@@ -466,6 +468,134 @@ theorem eventTagRV?_act_num (S : DlfSummary) (L : Launch 𝕜) (cid : Dim3) (M�
       exact Option.some.inj this.symm
     simp [hget', hi]
 
+/-- Memory-causality phase-edge filter on `S.syncModelRV` (PTX ISA §8.9.1.1). -/
+def memPhaseAllowRV (S : DlfSummary) (L : Launch 𝕜) (cid : Dim3) (M₀ : Mem 𝕜) (rv : RunVal 𝕜)
+    (a b : SyncEv (S.numSyncThreadsRV L cid M₀ rv)) : Prop :=
+  (a.1.1 < S.ntid → b.1.1 < S.ntid) ∧
+  (∀ tag, S.eventTagRV? L cid M₀ rv a = some tag → tag.releasing = true)
+
+private theorem foldl_copies_propRV {α : Type} (ks : List Nat)
+    (step : Nat → List α × List (List (SyncActTag × SyncAct × ℤ)))
+    (P : SyncActTag × SyncAct × ℤ → Prop)
+    (hstep : ∀ k cp x, cp ∈ (step k).2 → x ∈ cp → P x)
+    (aAcc : List α) (cAcc : List (List (SyncActTag × SyncAct × ℤ)))
+    (hcAcc : ∀ cp ∈ cAcc, ∀ x ∈ cp, P x) :
+    ∀ cp ∈ (ks.foldl (init := (aAcc, cAcc)) fun (a, c) k =>
+      let (bA, bC) := step k; (a ++ bA, c ++ bC)).2, ∀ x ∈ cp, P x := by
+  induction ks generalizing aAcc cAcc with
+  | nil => exact hcAcc
+  | cons k rest ih =>
+    simp only [List.foldl_cons]
+    apply ih
+    intro cp hcp x hx
+    rcases List.mem_append.mp hcp with h1 | h2
+    · exact hcAcc cp h1 x hx
+    · exact hstep k cp x h2 hx
+
+private theorem evalItemsTaggedExtRV_copies_isCopy (folds : List CarriedFoldSpec) (hasRed : Bool)
+    (tid : Nat) (env : Var → Option (Val 𝕜)) (M₀ : Mem 𝕜)
+    (pathPfx : List Nat) (iters : List (Nat × Nat)) (items : List SyncItemSummary) :
+    ∀ cp ∈ (evalItemsTaggedExtRV folds hasRed tid env M₀ pathPfx iters items).2, ∀ x ∈ cp, x.1.isCopy = true := by
+  match items with
+  | [] => simp [evalItemsTaggedExtRV]
+  | item :: rest =>
+    have hrest := evalItemsTaggedExtRV_copies_isCopy folds hasRed tid env M₀ pathPfx iters rest
+    intro cp hcp x hx
+    unfold evalItemsTaggedExtRV at hcp
+    rcases List.mem_append.mp hcp with hcur | htail
+    · cases item with
+      | op site place guard op numTerm =>
+        dsimp only at hcur
+        split at hcur
+        · cases hcur
+        · cases op with
+          | warpCollective kind mask => by_cases hw : isFullWarpBarrier kind mask = true <;> simp [hw] at hcur
+          | _ => simp at hcur <;> rcases hcur with rfl <;> simp at hx <;> rcases hx with rfl | rfl <;> rfl
+      | loop depth site place guard trips _ body =>
+        dsimp only at hcur
+        split at hcur
+        · cases hcur
+        · exact foldl_copies_propRV
+            (List.range ((DlfSummary.evalIntExt folds hasRed (iterListEnv env iters) M₀ trips).getD 0).toNat)
+            (fun k => evalItemsTaggedExtRV folds hasRed tid env M₀ (pathPfx ++ [place]) ((depth, k) :: iters) body)
+            (fun y => y.1.isCopy = true)
+            (fun k cp x hcp hx => evalItemsTaggedExtRV_copies_isCopy folds hasRed tid env M₀ (pathPfx ++ [place]) ((depth, k) :: iters) body cp hcp x hx)
+            [] [] (by simp) cp hcur x hx
+    · exact hrest cp htail x hx
+
+/-- Any event tagged `isCopy = false` in `allEvaluatedThreadsTaggedRV` belongs to a CTA thread (`e.1.1 < S.ntid`). -/
+theorem tid_lt_ntid_of_isCopy_falseRV (S : DlfSummary) (L : Launch 𝕜) (cid : Dim3) (M₀ : Mem 𝕜) (rv : RunVal 𝕜)
+    {e : SyncEv (S.numSyncThreadsRV L cid M₀ rv)} {tag : SyncActTag}
+    (hev : S.eventTagRV? L cid M₀ rv e = some tag) (hcopy : tag.isCopy = false) :
+    e.1.1 < S.ntid := by
+  unfold eventTagRV? allEvaluatedThreadsTaggedRV at hev
+  set perTid := (List.range S.ntid).map fun t =>
+    match S.groups.find? (fun g => g.threads.contains t) with
+    | none => ((([] : List (SyncActTag × SyncAct × ℤ)), ([] : List (Nat × Nat))), ([] : List (List (SyncActTag × SyncAct × ℤ))))
+    | some g =>
+      let (raw, copies) := evalItemsTaggedExtRV S.carriedFolds S.hasIntReduce t (rvThreadEnv rv L cid t) M₀ [] [] g.items
+      (numberRawActsTagged raw, copies)
+  set ctaActs := perTid.map (·.1.1)
+  set copyActs := perTid.flatMap (·.2)
+  have hctaLen : ctaActs.length = S.ntid := by simp [ctaActs, perTid]
+  by_contra hge
+  have hge' : ctaActs.length ≤ e.1.1 := by omega
+  have hget : (ctaActs ++ copyActs).toArray[e.1.1]? = copyActs[e.1.1 - ctaActs.length]? := by
+    simp [List.getElem?_append_right hge']
+  rw [hget] at hev
+  cases hcp : copyActs[e.1.1 - ctaActs.length]? with
+  | none => simp [hcp] at hev
+  | some cp =>
+    rw [hcp] at hev
+    dsimp only at hev
+    cases hx : cp[e.2]? with
+    | none => simp [hx] at hev
+    | some x =>
+      rw [hx] at hev
+      simp only [Option.map_some, Option.some.injEq] at hev
+      have hcpMem : cp ∈ copyActs := List.mem_of_getElem? hcp
+      have hxMem : x ∈ cp := List.mem_of_getElem? hx
+      obtain ⟨elem, helem, hcpIn⟩ := List.mem_flatMap.mp hcpMem
+      obtain ⟨t, _, rfl⟩ := List.mem_map.mp helem
+      dsimp only at hcpIn
+      cases hg : S.groups.find? (fun g => g.threads.contains t) with
+      | none => rw [hg] at hcpIn; cases hcpIn
+      | some g =>
+        simp only [hg] at hcpIn
+        have htrue := evalItemsTaggedExtRV_copies_isCopy S.carriedFolds S.hasIntReduce t
+          (rvThreadEnv rv L cid t) M₀ [] [] g.items cp hcpIn x hxMem
+        rw [hev, hcopy] at htrue
+        cases htrue
+
+/-- Single-hop restricted `SyncModel.BeforeWhen` under `RunVal` `rv` and certified plan `P`. -/
+theorem beforeWhen_of_tagged_eventsRV {S : DlfSummary} {L : Launch 𝕜} {cid : Dim3} {M₀ : Mem 𝕜} {rv : RunVal 𝕜}
+    {P : SyncPlan (S.numSyncThreadsRV L cid M₀ rv)}
+    {c w : SyncEv (S.numSyncThreadsRV L cid M₀ rv)} {o amt : Nat} {tag₁ tag₂ : SyncActTag} {act₂ : SyncAct}
+    (hev₁ : S.eventTagRV? L cid M₀ rv c = some tag₁)
+    (hrel₁ : tag₁.releasing = true)
+    (hact₁ : (S.syncModelRV L cid M₀ rv).act c.1 c.2 = some (.contrib o amt))
+    (hev₂ : S.eventTagRV? L cid M₀ rv w = some tag₂)
+    (hcopy₂ : tag₂.isCopy = false)
+    (hact₂ : (S.syncModelRV L cid M₀ rv).act w.1 w.2 = some act₂)
+    (hwait₂ : (∃ p, act₂ = .waitParity o p) ∨ act₂ = .waitRound o)
+    (hle : P.num c ≤ P.num w)
+    (hE : (S.syncModelRV L cid M₀ rv).Exact P)
+    (hStep : P.num c = P.num w ∨
+      ((∃ p, act₂ = .waitParity o p) ∧ (S.syncModelRV L cid M₀ rv).WellNumbered P) ∨
+      (act₂ = .waitRound o ∧ (S.syncModelRV L cid M₀ rv).RoundPrev P o w.1)) :
+    (S.syncModelRV L cid M₀ rv).BeforeWhen P (S.memPhaseAllowRV L cid M₀ rv) c w := by
+  have hc : (S.syncModelRV L cid M₀ rv).contribObj? c = some o := by
+    simp [SyncModel.contribObj?, SyncModel.actAt, hact₁]
+  have hw : (S.syncModelRV L cid M₀ rv).waitObj? w = some o := by
+    rcases hwait₂ with ⟨p, rfl⟩ | rfl <;> simp [SyncModel.waitObj?, SyncModel.actAt, hact₂]
+  have hw_cta : w.1.1 < S.ntid := S.tid_lt_ntid_of_isCopy_falseRV L cid M₀ rv hev₂ hcopy₂
+  have hallow : ∀ i', S.memPhaseAllowRV L cid M₀ rv c (w.1, i') := fun _ =>
+    ⟨fun _ => hw_cta, fun tag htag => by rw [hev₁] at htag; injection htag with h; subst h; exact hrel₁⟩
+  rcases hStep with heq | ⟨⟨p, rfl⟩, hW⟩ | ⟨rfl, hR⟩
+  · exact SyncModel.BeforeWhen.of_contrib_eq_wait hc hw heq (hallow w.2)
+  · exact SyncModel.BeforeWhen.of_contrib_le_waitParity hE hW hc hact₂ hle hallow
+  · exact SyncModel.BeforeWhen.of_contrib_le_waitRound hE hR hc hact₂ hle hallow
+
 /-- `EvAtOrAfterDone` under `RunVal` `rv` and certified `SyncPlan` `P`. -/
 def EvAtOrAfterDoneWithPlanRV (S : DlfSummary) (L : Launch 𝕜) (cid : Dim3) (M₀ : Mem 𝕜) (rv : RunVal 𝕜)
     (P : SyncPlan (S.numSyncThreadsRV L cid M₀ rv))
@@ -478,7 +608,7 @@ def EvAtOrAfterDoneWithPlanRV (S : DlfSummary) (L : Launch 𝕜) (cid : Dim3) (M
       (a.donePath ≠ [] ∧ S.hasCopyOpAt a.group a.syncPath = false ∧ tag.isCopy = false ∧
         ProgramPosLe a.donePath (shiftDoneIters a.doneDelta iters) tag.path tag.iters)
     else
-      (tag.isCopy = false ∧ ProgramPosLe a.syncPath iters tag.path tag.iters)) ∨
+      (tag.isCopy = false ∧ tag.releasing = true ∧ ProgramPosLe a.syncPath iters tag.path tag.iters)) ∨
   (a.engine = true ∧ a.donePath ≠ [] ∧ S.hasCopyOpAt a.group a.syncPath = false ∧
     ∃ (c₀ : SyncEv (S.numSyncThreadsRV L cid M₀ rv)) (tag₀ tag : SyncActTag) (o : Nat),
       S.eventTagRV? L cid M₀ rv c₀ = some tag₀ ∧
@@ -572,20 +702,54 @@ def ActiveSharedOccRV (S : DrfSummary) (L : Launch 𝕜) (cid : Dim3) (M₀ : Me
   S.ValidItersRV (rvThreadEnv rv L cid t) M₀ a.iters iters ∧
   DlfSummary.evalIntExt S.sync.carriedFolds S.sync.hasIntReduce (rvAccessValEnv rv L cid t p iters) M₀ a.guard = some 1
 
-/-- Direct `SyncModel.Before` happens-before relation inside `S.sync.syncModelRV` under plan `P`. -/
+/-- Active dynamic occurrence of `f : ProxyFenceSummary` under `RunVal` `rv`. -/
+def ActiveProxyFenceRV (S : DrfSummary) (L : Launch 𝕜) (cid : Dim3) (M₀ : Mem 𝕜) (rv : RunVal 𝕜)
+    (f : ProxyFenceSummary) (t : Nat) (iters : List (Nat × Nat)) : Prop :=
+  t < S.ntid ∧
+  S.ValidItersRV (rvThreadEnv rv L cid t) M₀ f.iters iters ∧
+  DlfSummary.evalIntExt S.sync.carriedFolds S.sync.hasIntReduce (iterListEnv (rvThreadEnv rv L cid t) iters) M₀ f.guard = some 1
+
+/-- An active `fence.proxy.async` on thread `t₁` occurs in program order strictly between generic
+access `(a₁, t₁, iters₁)` and async access `(a₂, t₁, iters₂)` under `RunVal` `rv`. -/
+def HasProxyFenceBetweenRV (S : DrfSummary) (L : Launch 𝕜) (cid : Dim3) (M₀ : Mem 𝕜) (rv : RunVal 𝕜)
+    (a₁ : SharedAccessSummary) (t₁ : Nat) (iters₁ : List (Nat × Nat))
+    (a₂ : SharedAccessSummary) (iters₂ : List (Nat × Nat)) : Prop :=
+  ∃ f ∈ S.proxyFences, ∃ itF : List (Nat × Nat),
+    f.group = a₁.group ∧
+    S.ActiveProxyFenceRV L cid M₀ rv f t₁ itF ∧
+    ProgramOrderLt a₁.syncPath a₁.syncOrder iters₁ f.syncPath f.syncOrder itF ∧
+    ProgramOrderLt f.syncPath f.syncOrder itF a₂.syncPath a₂.syncOrder iters₂
+
+/-- An active `fence.proxy.async` on thread `t₁` occurs in program order after generic access
+`(a₁, t₁, iters₁)` and at or before CTA release event `c` on thread `t₁` under `RunVal` `rv`. -/
+def HasProxyFenceBeforeEvRV (S : DrfSummary) (L : Launch 𝕜) (cid : Dim3) (M₀ : Mem 𝕜) (rv : RunVal 𝕜)
+    (a₁ : SharedAccessSummary) (t₁ : Nat) (iters₁ : List (Nat × Nat))
+    (c : SyncEv (S.sync.numSyncThreadsRV L cid M₀ rv)) : Prop :=
+  ∃ tag_c, S.sync.eventTagRV? L cid M₀ rv c = some tag_c ∧
+    tag_c.issuerTid = t₁ ∧ tag_c.isCopy = false ∧
+    ∃ f ∈ S.proxyFences, ∃ itF : List (Nat × Nat),
+      f.group = a₁.group ∧
+      S.ActiveProxyFenceRV L cid M₀ rv f t₁ itF ∧
+      ProgramOrderLt a₁.syncPath a₁.syncOrder iters₁ f.syncPath f.syncOrder itF ∧
+      ProgramPosLe f.syncPath itF tag_c.path tag_c.iters
+
+/-- Direct restricted `SyncModel.BeforeWhen` happens-before relation inside `S.sync.syncModelRV`
+under plan `P`, enforcing PTX ISA §8.9.1.1 and §8.9.5. -/
 def SyncBeforeWithPlanRV (S : DrfSummary) (L : Launch 𝕜) (cid : Dim3) (M₀ : Mem 𝕜) (rv : RunVal 𝕜)
     (P : SyncPlan (S.sync.numSyncThreadsRV L cid M₀ rv))
     (a₁ : SharedAccessSummary) (t₁ : Nat) (iters₁ : List (Nat × Nat))
     (a₂ : SharedAccessSummary) (t₂ : Nat) (iters₂ : List (Nat × Nat)) : Prop :=
   let M := S.sync.syncModelRV L cid M₀ rv
   (a₁.engine = false ∧ a₁.group = a₂.group ∧ t₁ = t₂ ∧
-    ProgramOrderLt a₁.syncPath a₁.syncOrder iters₁ a₂.syncPath a₂.syncOrder iters₂) ∨
+    ProgramOrderLt a₁.syncPath a₁.syncOrder iters₁ a₂.syncPath a₂.syncOrder iters₂ ∧
+    (a₁.async = false → a₂.async = true → S.HasProxyFenceBetweenRV L cid M₀ rv a₁ t₁ iters₁ a₂ iters₂)) ∨
   (∃ c w : SyncEv (S.sync.numSyncThreadsRV L cid M₀ rv),
     S.sync.EvAtOrAfterDoneWithPlanRV L cid M₀ rv P a₁ t₁ iters₁ c ∧
     S.sync.EvAtOrBeforeStartRV L cid M₀ rv a₂ t₂ iters₂ w ∧
-    M.Before P c w)
+    M.BeforeWhen P (S.sync.memPhaseAllowRV L cid M₀ rv) c w ∧
+    (a₁.async = false → a₂.async = true → S.HasProxyFenceBeforeEvRV L cid M₀ rv a₁ t₁ iters₁ c))
 
-/-- Symmetric `SyncModel.Before` ordering inside `S.sync.syncModelRV` under plan `P`. -/
+/-- Symmetric `SyncModel.BeforeWhen` ordering inside `S.sync.syncModelRV` under plan `P`. -/
 def SyncHbOrderedWithPlanRV (S : DrfSummary) (L : Launch 𝕜) (cid : Dim3) (M₀ : Mem 𝕜) (rv : RunVal 𝕜)
     (P : SyncPlan (S.sync.numSyncThreadsRV L cid M₀ rv))
     (a₁ : SharedAccessSummary) (t₁ : Nat) (iters₁ : List (Nat × Nat))
@@ -601,7 +765,7 @@ theorem SyncHbOrderedWithPlanRV.symm {S : DrfSummary} {L : Launch 𝕜} {cid : D
     S.SyncHbOrderedWithPlanRV L cid M₀ rv P a₂ t₂ iters₂ a₁ t₁ iters₁ :=
   Or.symm h
 
-/-- One-hop `SyncModel.Before` witness under `RunVal` `rv` and certified plan `P`. -/
+/-- One-hop restricted `SyncModel.BeforeWhen` witness under `RunVal` `rv` and certified plan `P`. -/
 theorem syncBeforeWithPlanRV_of_tagged_one_hop {S : DrfSummary} {L : Launch 𝕜} {cid : Dim3} {M₀ : Mem 𝕜} {rv : RunVal 𝕜}
     {P : SyncPlan (S.sync.numSyncThreadsRV L cid M₀ rv)}
     {a₁ a₂ : SharedAccessSummary} {t₁ t₂ : Nat} {iters₁ iters₂ : List (Nat × Nat)}
@@ -609,6 +773,7 @@ theorem syncBeforeWithPlanRV_of_tagged_one_hop {S : DrfSummary} {L : Launch 𝕜
     {xs₁ xs₂ : List (SyncActTag × SyncAct × ℤ)} {tag₁ tag₂ : SyncActTag} {act₂ : SyncAct}
     (ht₁ : (S.sync.allEvaluatedThreadsTaggedRV L cid M₀ rv)[tid₁]? = some xs₁)
     (hi₁ : xs₁[idx₁]? = some (tag₁, .contrib o a, n₁))
+    (hrel₁ : tag₁.releasing = true)
     (htag₁ : tag₁.issuerTid = t₁ ∧
       if a₁.engine then
         (tag₁.isCopy = true ∧ tag₁.path = a₁.syncPath ∧ tag₁.iters = iters₁) ∨
@@ -622,22 +787,31 @@ theorem syncBeforeWithPlanRV_of_tagged_one_hop {S : DrfSummary} {L : Launch 𝕜
     (hle : ∀ (h₁ : tid₁ < S.sync.numSyncThreadsRV L cid M₀ rv) (h₂ : tid₂ < S.sync.numSyncThreadsRV L cid M₀ rv),
       P.num (⟨tid₁, h₁⟩, idx₁) ≤ P.num (⟨tid₂, h₂⟩, idx₂))
     (hE : (S.sync.syncModelRV L cid M₀ rv).Exact P)
-    (hN : (S.sync.syncModelRV L cid M₀ rv).Enough P)
-    (hG1 : (S.sync.syncModelRV L cid M₀ rv).NoEarlyArrival P) :
+    (hStep : ∀ (h₁ : tid₁ < S.sync.numSyncThreadsRV L cid M₀ rv) (h₂ : tid₂ < S.sync.numSyncThreadsRV L cid M₀ rv),
+      P.num (⟨tid₁, h₁⟩, idx₁) = P.num (⟨tid₂, h₂⟩, idx₂) ∨
+      ((∃ p, act₂ = .waitParity o p) ∧ (S.sync.syncModelRV L cid M₀ rv).WellNumbered P) ∨
+      (act₂ = .waitRound o ∧ (S.sync.syncModelRV L cid M₀ rv).RoundPrev P o ⟨tid₂, h₂⟩))
+    (hfence : a₁.async = false → a₂.async = true →
+      ∀ (htLt₁ : tid₁ < S.sync.numSyncThreadsRV L cid M₀ rv),
+        S.sync.eventTagRV? L cid M₀ rv (⟨tid₁, htLt₁⟩, idx₁) = some tag₁ →
+        S.HasProxyFenceBeforeEvRV L cid M₀ rv a₁ t₁ iters₁ (⟨tid₁, htLt₁⟩, idx₁)) :
     S.SyncBeforeWithPlanRV L cid M₀ rv P a₁ t₁ iters₁ a₂ t₂ iters₂ := by
   obtain ⟨htLt₁, hev₁, hact₁, _⟩ := S.sync.eventTagRV?_act_num L cid M₀ rv ht₁ hi₁
   obtain ⟨htLt₂, hev₂, hact₂, _⟩ := S.sync.eventTagRV?_act_num L cid M₀ rv ht₂ hi₂
   let c : SyncEv (S.sync.numSyncThreadsRV L cid M₀ rv) := (⟨tid₁, htLt₁⟩, idx₁)
   let w : SyncEv (S.sync.numSyncThreadsRV L cid M₀ rv) := (⟨tid₂, htLt₂⟩, idx₂)
   right
-  refine ⟨c, w, Or.inl ⟨tag₁, hev₁, htag₁.1, htag₁.2⟩, ⟨tag₂, hev₂, htag₂⟩, ?_⟩
-  have hc : (S.sync.syncModelRV L cid M₀ rv).contribObj? c = some o := by
-    simp [SyncModel.contribObj?, SyncModel.actAt, c, hact₁]
-  have hw : (S.sync.syncModelRV L cid M₀ rv).waitObj? w = some o := by
-    rcases hwait₂ with ⟨p, rfl⟩ | rfl <;> simp [SyncModel.waitObj?, SyncModel.actAt, w, hact₂]
-  exact SyncModel.Before.of_one_hop hE hN hG1 (Or.inl rfl) hc hw (hle htLt₁ htLt₂) (Or.inl rfl)
+  have hdone₁ : S.sync.EvAtOrAfterDoneWithPlanRV L cid M₀ rv P a₁ t₁ iters₁ c := by
+    refine Or.inl ⟨tag₁, hev₁, htag₁.1, ?_⟩
+    cases he : a₁.engine <;> simp only [he] at htag₁ ⊢
+    · exact ⟨htag₁.2.1, hrel₁, htag₁.2.2⟩
+    · exact htag₁.2
+  exact ⟨c, w, hdone₁, ⟨tag₂, hev₂, htag₂⟩,
+    DlfSummary.beforeWhen_of_tagged_eventsRV hev₁ hrel₁ hact₁ hev₂ htag₂.2.1 hact₂ hwait₂
+      (hle htLt₁ htLt₂) hE (hStep htLt₁ htLt₂),
+    fun ha₁ ha₂ => hfence ha₁ ha₂ htLt₁ hev₁⟩
 
-/-- Two-hop `SyncModel.Before` witness under `RunVal` `rv` and certified plan `P`. -/
+/-- Two-hop restricted `SyncModel.BeforeWhen` witness under `RunVal` `rv` and certified plan `P`. -/
 theorem syncBeforeWithPlanRV_of_tagged_two_hops {S : DrfSummary} {L : Launch 𝕜} {cid : Dim3} {M₀ : Mem 𝕜} {rv : RunVal 𝕜}
     {P : SyncPlan (S.sync.numSyncThreadsRV L cid M₀ rv)}
     {a₁ a₂ : SharedAccessSummary} {t₁ t₂ : Nat} {iters₁ iters₂ : List (Nat × Nat)}
@@ -645,6 +819,7 @@ theorem syncBeforeWithPlanRV_of_tagged_two_hops {S : DrfSummary} {L : Launch �
     {xs₁ xsM xs₂ : List (SyncActTag × SyncAct × ℤ)} {tag₁ tagM₁ tagM₂ tag₂ : SyncActTag} {actM₁ act₂ : SyncAct}
     (ht₁ : (S.sync.allEvaluatedThreadsTaggedRV L cid M₀ rv)[tid₁]? = some xs₁)
     (hi₁ : xs₁[idx₁]? = some (tag₁, .contrib o₁ amt₁, n₁))
+    (hrel₁ : tag₁.releasing = true)
     (htag₁ : tag₁.issuerTid = t₁ ∧
       if a₁.engine then
         (tag₁.isCopy = true ∧ tag₁.path = a₁.syncPath ∧ tag₁.iters = iters₁) ∨
@@ -653,8 +828,10 @@ theorem syncBeforeWithPlanRV_of_tagged_two_hops {S : DrfSummary} {L : Launch �
       else (tag₁.isCopy = false ∧ ProgramPosLe a₁.syncPath iters₁ tag₁.path tag₁.iters))
     (htM : (S.sync.allEvaluatedThreadsTaggedRV L cid M₀ rv)[tidM]? = some xsM)
     (hiM₁ : xsM[idxM₁]? = some (tagM₁, actM₁, nM₁))
+    (hcopyM₁ : tagM₁.isCopy = false)
     (hwaitM : (∃ p, actM₁ = .waitParity o₁ p) ∨ actM₁ = .waitRound o₁)
     (hiM₂ : xsM[idxM₂]? = some (tagM₂, .contrib o₂ amt₂, nM₂))
+    (hrelM₂ : tagM₂.releasing = true)
     (hmidLe : idxM₁ ≤ idxM₂)
     (ht₂ : (S.sync.allEvaluatedThreadsTaggedRV L cid M₀ rv)[tid₂]? = some xs₂)
     (hi₂ : xs₂[idx₂]? = some (tag₂, act₂, n₂))
@@ -665,34 +842,43 @@ theorem syncBeforeWithPlanRV_of_tagged_two_hops {S : DrfSummary} {L : Launch �
     (hle₂ : ∀ (hM : tidM < S.sync.numSyncThreadsRV L cid M₀ rv) (h₂ : tid₂ < S.sync.numSyncThreadsRV L cid M₀ rv),
       P.num (⟨tidM, hM⟩, idxM₂) ≤ P.num (⟨tid₂, h₂⟩, idx₂))
     (hE : (S.sync.syncModelRV L cid M₀ rv).Exact P)
-    (hN : (S.sync.syncModelRV L cid M₀ rv).Enough P)
-    (hG1 : (S.sync.syncModelRV L cid M₀ rv).NoEarlyArrival P) :
+    (hStep₁ : ∀ (h₁ : tid₁ < S.sync.numSyncThreadsRV L cid M₀ rv) (hM : tidM < S.sync.numSyncThreadsRV L cid M₀ rv),
+      P.num (⟨tid₁, h₁⟩, idx₁) = P.num (⟨tidM, hM⟩, idxM₁) ∨
+      ((∃ p, actM₁ = .waitParity o₁ p) ∧ (S.sync.syncModelRV L cid M₀ rv).WellNumbered P) ∨
+      (actM₁ = .waitRound o₁ ∧ (S.sync.syncModelRV L cid M₀ rv).RoundPrev P o₁ ⟨tidM, hM⟩))
+    (hStep₂ : ∀ (hM : tidM < S.sync.numSyncThreadsRV L cid M₀ rv) (h₂ : tid₂ < S.sync.numSyncThreadsRV L cid M₀ rv),
+      P.num (⟨tidM, hM⟩, idxM₂) = P.num (⟨tid₂, h₂⟩, idx₂) ∨
+      ((∃ p, act₂ = .waitParity o₂ p) ∧ (S.sync.syncModelRV L cid M₀ rv).WellNumbered P) ∨
+      (act₂ = .waitRound o₂ ∧ (S.sync.syncModelRV L cid M₀ rv).RoundPrev P o₂ ⟨tid₂, h₂⟩))
+    (hfence : a₁.async = false → a₂.async = true →
+      ∀ (htLt₁ : tid₁ < S.sync.numSyncThreadsRV L cid M₀ rv),
+        S.sync.eventTagRV? L cid M₀ rv (⟨tid₁, htLt₁⟩, idx₁) = some tag₁ →
+        S.HasProxyFenceBeforeEvRV L cid M₀ rv a₁ t₁ iters₁ (⟨tid₁, htLt₁⟩, idx₁)) :
     S.SyncBeforeWithPlanRV L cid M₀ rv P a₁ t₁ iters₁ a₂ t₂ iters₂ := by
   obtain ⟨htLt₁, hev₁, hact₁, _⟩ := S.sync.eventTagRV?_act_num L cid M₀ rv ht₁ hi₁
-  obtain ⟨htLtM, _, hactM₁, _⟩ := S.sync.eventTagRV?_act_num L cid M₀ rv htM hiM₁
-  obtain ⟨_, _, hactM₂, _⟩ := S.sync.eventTagRV?_act_num L cid M₀ rv htM hiM₂
+  obtain ⟨htLtM, hevM₁, hactM₁, _⟩ := S.sync.eventTagRV?_act_num L cid M₀ rv htM hiM₁
+  obtain ⟨_, hevM₂, hactM₂, _⟩ := S.sync.eventTagRV?_act_num L cid M₀ rv htM hiM₂
   obtain ⟨htLt₂, hev₂, hact₂, _⟩ := S.sync.eventTagRV?_act_num L cid M₀ rv ht₂ hi₂
   let c₁ : SyncEv (S.sync.numSyncThreadsRV L cid M₀ rv) := (⟨tid₁, htLt₁⟩, idx₁)
   let w₁ : SyncEv (S.sync.numSyncThreadsRV L cid M₀ rv) := (⟨tidM, htLtM⟩, idxM₁)
   let c₂ : SyncEv (S.sync.numSyncThreadsRV L cid M₀ rv) := (⟨tidM, htLtM⟩, idxM₂)
   let w₂ : SyncEv (S.sync.numSyncThreadsRV L cid M₀ rv) := (⟨tid₂, htLt₂⟩, idx₂)
   right
-  refine ⟨c₁, w₂, Or.inl ⟨tag₁, hev₁, htag₁.1, htag₁.2⟩, ⟨tag₂, hev₂, htag₂⟩, ?_⟩
-  have hc₁ : (S.sync.syncModelRV L cid M₀ rv).contribObj? c₁ = some o₁ := by
-    simp [SyncModel.contribObj?, SyncModel.actAt, c₁, hact₁]
-  have hw₁ : (S.sync.syncModelRV L cid M₀ rv).waitObj? w₁ = some o₁ := by
-    rcases hwaitM with ⟨p, rfl⟩ | rfl <;> simp [SyncModel.waitObj?, SyncModel.actAt, w₁, hactM₁]
-  have hc₂ : (S.sync.syncModelRV L cid M₀ rv).contribObj? c₂ = some o₂ := by
-    simp [SyncModel.contribObj?, SyncModel.actAt, c₂, hactM₂]
-  have hw₂ : (S.sync.syncModelRV L cid M₀ rv).waitObj? w₂ = some o₂ := by
-    rcases hwait₂ with ⟨p, rfl⟩ | rfl <;> simp [SyncModel.waitObj?, SyncModel.actAt, w₂, hact₂]
-  have hlenM : idxM₂ < ((S.sync.syncModelRV L cid M₀ rv).prog ⟨tidM, htLtM⟩).length :=
-    SyncModel.act_lt hactM₂
-  have hmid : w₁ = c₂ ∨ (S.sync.syncModelRV L cid M₀ rv).Before P w₁ c₂ := by
+  have hdone₁ : S.sync.EvAtOrAfterDoneWithPlanRV L cid M₀ rv P a₁ t₁ iters₁ c₁ := by
+    refine Or.inl ⟨tag₁, hev₁, htag₁.1, ?_⟩
+    cases he : a₁.engine <;> simp only [he] at htag₁ ⊢
+    · exact ⟨htag₁.2.1, hrel₁, htag₁.2.2⟩
+    · exact htag₁.2
+  have hb₁ := DlfSummary.beforeWhen_of_tagged_eventsRV hev₁ hrel₁ hact₁ hevM₁ hcopyM₁ hactM₁ hwaitM
+    (hle₁ htLt₁ htLtM) hE (hStep₁ htLt₁ htLtM)
+  have hb₂ := DlfSummary.beforeWhen_of_tagged_eventsRV hevM₂ hrelM₂ hactM₂ hev₂ htag₂.2.1 hact₂ hwait₂
+    (hle₂ htLtM htLt₂) hE (hStep₂ htLtM htLt₂)
+  have hbef : (S.sync.syncModelRV L cid M₀ rv).BeforeWhen P (S.sync.memPhaseAllowRV L cid M₀ rv) c₁ w₂ := by
     rcases Nat.eq_or_lt_of_le hmidLe with heq | hlt
-    · left; simp [w₁, c₂, heq]
-    · right; exact SyncModel.Before.of_prog hlt hlenM
-  exact SyncModel.Before.of_two_hops hE hN hG1 (Or.inl rfl) hc₁ hw₁ (hle₁ htLt₁ htLtM) hmid hc₂ hw₂ (hle₂ htLtM htLt₂) (Or.inl rfl)
+    · subst heq
+      exact hb₁.trans hb₂
+    · exact (hb₁.trans (SyncModel.BeforeWhen.of_prog hlt (SyncModel.act_lt hactM₂))).trans hb₂
+  exact ⟨c₁, w₂, hdone₁, ⟨tag₂, hev₂, htag₂⟩, hbef, fun ha₁ ha₂ => hfence ha₁ ha₂ htLt₁ hev₁⟩
 
 /-- Proof-tracked pairwise shared-memory DRF obligation at a fixed CTA `(L, cid, M₀, rv)` and certified plan `P`. -/
 def TrackedPairSafeWithPlanRV (S : DrfSummary) (L : Launch 𝕜) (cid : Dim3) (M₀ : Mem 𝕜) (rv : RunVal 𝕜)

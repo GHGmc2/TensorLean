@@ -5235,7 +5235,7 @@ def warpObjId (w i : Nat) : Nat := 5 * (2 ^ 24 * w + i) + 4
 inductive SyncOpSym where
   | barSync (id : Nat) (count : Option Nat := none)
   | barArrive (id : Nat) (count : Nat)
-  | mbarArrive (mbar : Nat) (count expectTx : SymTerm)
+  | mbarArrive (mbar : Nat) (count expectTx : SymTerm) (releasing : Bool := true)
   | mbarExpectTx (mbar : Nat) (expectTx : SymTerm)
   | mbarWaitParity (mbar : Nat) (parity : SymTerm)
   | tmaLoad (mbar : Nat) (bytes : SymTerm)
@@ -5253,7 +5253,7 @@ inductive SyncOpSym where
   /-- Per-slot TMA load (`copyObjId` parameterized by `slot : SymTerm` for loops). -/
   | tmaLoadAt (mbar : Nat) (slot : SymTerm) (bytes : SymTerm)
   /-- Dynamic-address `mbarrier` operations (e.g. staged `base + 8 * stage`). -/
-  | mbarArriveDyn (mbar count expectTx : SymTerm)
+  | mbarArriveDyn (mbar count expectTx : SymTerm) (releasing : Bool := true)
   | mbarWaitParityDyn (mbar parity : SymTerm)
   | tmaLoadDyn (mbar slot bytes : SymTerm)
   | barSyncNum (id : Nat) (count : Option Nat := none)
@@ -5703,7 +5703,7 @@ def evalItems (env : Var → Option (Val 𝕜)) (M₀ : Mem 𝕜) :
             ([(.contrib (barObjId id) 1, 0, true)], [])
           | .barArrive id _ =>
             ([(.contrib (barObjId id) 1, nVal, false)], [])
-          | .mbarArrive b c tx =>
+          | .mbarArrive b c _ _ =>
             let amt := ((evalInt envI M₀ c).getD 1).toNat
             ([(.contrib (mbarObjId b) (max 1 amt), nVal, false)], [])
           | .mbarExpectTx _ _ =>
@@ -5742,7 +5742,7 @@ def evalItems (env : Var → Option (Val 𝕜)) (M₀ : Mem 𝕜) :
             let bytes := max 1 ((evalInt envI M₀ bytesTerm).getD 1).toNat
             ([(.contrib cidObj 1, 0, false)],
              [[(.waitParity cidObj 0, 0), (.contrib (mbarObjId b) bytes, nVal)]])
-          | .mbarArriveDyn mTerm c _ =>
+          | .mbarArriveDyn mTerm c _ _ =>
             let b := ((evalInt envI M₀ mTerm).getD 0).toNat
             let amt := ((evalInt envI M₀ c).getD 1).toNat
             ([(.contrib (mbarObjId b) (max 1 amt), nVal, false)], [])
@@ -5793,7 +5793,7 @@ def evalItemsOpt (warpTid? : Option Nat) (env : Var → Option (Val 𝕜)) (M₀
             ([(.contrib (barObjId id) 1, 0, true)], [])
           | .barArrive id _ =>
             ([(.contrib (barObjId id) 1, nVal, false)], [])
-          | .mbarArrive b c _ =>
+          | .mbarArrive b c _ _ =>
             let amt := ((evalInt envI M₀ c).getD 1).toNat
             ([(.contrib (mbarObjId b) (max 1 amt), nVal, false)], [])
           | .mbarExpectTx _ _ =>
@@ -5832,7 +5832,7 @@ def evalItemsOpt (warpTid? : Option Nat) (env : Var → Option (Val 𝕜)) (M₀
             let bytes := max 1 ((evalInt envI M₀ bytesTerm).getD 1).toNat
             ([(.contrib cidObj 1, 0, false)],
              [[(.waitParity cidObj 0, 0), (.contrib (mbarObjId b) bytes, nVal)]])
-          | .mbarArriveDyn mTerm c _ =>
+          | .mbarArriveDyn mTerm c _ _ =>
             let b := ((evalInt envI M₀ mTerm).getD 0).toNat
             let amt := ((evalInt envI M₀ c).getD 1).toNat
             ([(.contrib (mbarObjId b) (max 1 amt), nVal, false)], [])
@@ -6015,7 +6015,7 @@ def evalItemsExt (folds : List CarriedFoldSpec) (hasRed : Bool)
             ([(.contrib (barObjId id) 1, 0, true)], [])
           | .barArrive id _ =>
             ([(.contrib (barObjId id) 1, nVal, false)], [])
-          | .mbarArrive b c _ =>
+          | .mbarArrive b c _ _ =>
             let amt := ((ev envI M₀ c).getD 1).toNat
             ([(.contrib (mbarObjId b) (max 1 amt), nVal, false)], [])
           | .mbarExpectTx _ _ =>
@@ -6054,7 +6054,7 @@ def evalItemsExt (folds : List CarriedFoldSpec) (hasRed : Bool)
             let bytes := max 1 ((ev envI M₀ bytesTerm).getD 1).toNat
             ([(.contrib cidObj 1, 0, false)],
              [[(.waitParity cidObj 0, 0), (.contrib (mbarObjId b) bytes, nVal)]])
-          | .mbarArriveDyn mTerm c _ =>
+          | .mbarArriveDyn mTerm c _ _ =>
             let b := ((ev envI M₀ mTerm).getD 0).toNat
             let amt := ((ev envI M₀ c).getD 1).toNat
             ([(.contrib (mbarObjId b) (max 1 amt), nVal, false)], [])
@@ -6127,7 +6127,7 @@ def evalItemsDyn (tid : Nat) (env : Var → Option (Val 𝕜)) (M₀ : Mem 𝕜)
             ([(.contrib o 1, nVal), (.waitRound o, nVal)], [], st)
           | .barArrive id _ =>
             ([(.contrib (barObjId id) 1, nVal)], [], st)
-          | .mbarArrive b c _ =>
+          | .mbarArrive b c _ _ =>
             let amt := ((evalInt envI M₀ c).getD 1).toNat
             ([(.contrib (mbarObjId b) (max 1 amt), nVal)], [], st)
           | .mbarExpectTx _ _ =>
@@ -6466,7 +6466,7 @@ private theorem evalItemsDyn_wellNumbered
                 ([(.contrib o 1, nVal), (.waitRound o, nVal)], [], st)
               | .barArrive id _ =>
                 ([(.contrib (barObjId id) 1, nVal)], [], st)
-              | .mbarArrive b c _ =>
+              | .mbarArrive b c _ _ =>
                 let amt := ((evalInt envI M₀ c).getD 1).toNat
                 ([(.contrib (mbarObjId b) (max 1 amt), nVal)], [], st)
               | .mbarExpectTx _ _ => ([], [], st)
@@ -6527,7 +6527,7 @@ private theorem evalItemsDyn_wellNumbered
           | barArrive id _ =>
             dsimp only
             exact ⟨by apply dynActsWellNumbered_append_contrib hinv; rfl, by simp⟩
-          | mbarArrive b c _ =>
+          | mbarArrive b c _ _ =>
             dsimp only
             exact ⟨by apply dynActsWellNumbered_append_contrib hinv; rfl, by simp⟩
           | mbarExpectTx _ _ =>
@@ -6644,7 +6644,7 @@ private theorem evalItemsDyn_wellNumbered
             exact ⟨by apply dynActsWellNumbered_append_symRound hinv; rfl, by simp⟩
           | warpCollective _ _
           | barSyncAt _ _ | cpIssue _ _ | cpWait _ | tmaLoadAt _ _ _
-          | mbarArriveDyn _ _ _ | mbarWaitParityDyn _ _ | tmaLoadDyn _ _ _ =>
+          | mbarArriveDyn _ _ _ _ | mbarWaitParityDyn _ _ | tmaLoadDyn _ _ _ =>
             simpa using hinv
       | loop depth site place guard trips tripsHold body =>
         dsimp only
@@ -7959,7 +7959,7 @@ def commonGuardOf (S : DlfSummary) : SymTerm :=
 def opArgsConst (ntid : Nat) : SyncOpSym → Bool
   | .barSync _ cnt? => cnt?.all (· == ntid)
   | .barArrive _ _ => true
-  | .mbarArrive _ c _ => isConstInt c
+  | .mbarArrive _ c _ _ => isConstInt c
   | .mbarExpectTx _ _ => true
   | .mbarWaitParity _ par => isConstInt par
   | .tmaLoad _ bytes => isConstInt bytes
@@ -7985,7 +7985,7 @@ def staticEvalOp (site : Nat) (op : SyncOpSym) (nVal : ℤ) :
   match op with
   | .barSync id _ => ([(.contrib (barObjId id) 1, 0, true)], [])
   | .barArrive id _ => ([(.contrib (barObjId id) 1, nVal, false)], [])
-  | .mbarArrive b c _ =>
+  | .mbarArrive b c _ _ =>
     let amt := (constIntVal c).toNat
     ([(.contrib (mbarObjId b) (max 1 amt), nVal, false)], [])
   | .mbarExpectTx _ _ => ([], [])
@@ -8417,7 +8417,7 @@ private theorem evalItems_guarded_true (env : Var → Option (Val 𝕜)) (M₀ :
         cases op with
         | barSync _ _ | barArrive _ _ | mbarExpectTx _ _ | wgIssue _ | wgCommit _ | wgWait _ _ | warpCollective _ _ =>
           simp [staticEvalOp, hnv]
-        | mbarArrive b c tx =>
+        | mbarArrive b c tx _ =>
           cases c <;> simp [opArgsConst, isConstInt] at hop
           simp [staticEvalOp, constIntVal, hnv, evalInt, SymTerm.evalVal]
         | mbarWaitParity b par =>
@@ -8427,7 +8427,7 @@ private theorem evalItems_guarded_true (env : Var → Option (Val 𝕜)) (M₀ :
           cases bytes <;> simp [opArgsConst, isConstInt] at hop
           simp [staticEvalOp, constIntVal, hnv, evalInt, SymTerm.evalVal]
         | barSyncAt _ _ | cpIssue _ _ | cpWait _ | tmaLoadAt _ _ _
-        | mbarArriveDyn _ _ _ | mbarWaitParityDyn _ _ | tmaLoadDyn _ _ _
+        | mbarArriveDyn _ _ _ _ | mbarWaitParityDyn _ _ | tmaLoadDyn _ _ _
         | barSyncNum _ _ | warpSyncNum _ _ =>
           simp [opArgsConst] at hop
       | _ => simp [isConstInt] at hnum
@@ -9595,6 +9595,18 @@ structure SharedAccessSummary where
   doneDelta     : Nat := 0
   deriving Repr, Inhabited
 
+/-- Static summary of a `fence.proxy.async{.shared::cta}` instruction in a CTA thread group
+(PTX ISA §8.9.5), establishing generic-to-async proxy ordering for prior generic shared-memory
+accesses (both reads and writes) of the same thread. -/
+structure ProxyFenceSummary where
+  site      : Nat
+  group     : Nat
+  guard     : SymTerm
+  iters     : List (Nat × SymTerm) := []
+  syncPath  : List Nat := []
+  syncOrder : Nat := 0
+  deriving BEq, Repr, Inhabited
+
 /-- Static `ProofCore` Data-Race-Freedom summary of a compiled PTX kernel entry. -/
 structure DrfSummary where
   ntid           : Nat
@@ -9604,6 +9616,7 @@ structure DrfSummary where
   globalWrites   : List WriteEventSummary
   cutLines       : List CutLineSummary := []
   cutFacts       : List SymTerm := []
+  proxyFences    : List ProxyFenceSummary := []
   deriving Repr, Inhabited
 
 deriving instance Repr for PairSeq
@@ -9749,21 +9762,27 @@ def ThreadEndOrdered (cuts : CutVal) (L : Launch 𝕜) (cid : Dim3) (M₀ : Mem 
       te.iters.mapM (evalInt (iterListEnv (cutThreadEnv cuts L cid t₁) iters₁) M₀) = some eIt₁ ∧
       programPathBefore te.path eIt₁ a₂.epoch.issuePath (iters₂.map fun p => (p.2 : ℤ))
 
-/-- Happens-before epoch ordering between two dynamic CTA shared-memory access occurrences. -/
+/-- Happens-before epoch ordering between two dynamic CTA generic-proxy shared-memory access
+occurrences (PTX ISA §8.9.5: epoch/barrier shortcuts apply strictly to same-proxy generic accesses;
+cross-proxy pairs involving `async = true` require explicit `SyncModelOrdered` / `SyncBefore` with
+proxy-fence verification). -/
 def EpochOrderedInCta (cuts : CutVal) (L : Launch 𝕜) (cid : Dim3) (M₀ : Mem 𝕜)
     (a₁ : SharedAccessSummary) (t₁ : Nat) (iters₁ : List (Nat × Nat))
     (a₂ : SharedAccessSummary) (t₂ : Nat) (iters₂ : List (Nat × Nat)) : Prop :=
-  a₁.epoch.doneTopEpoch < a₂.epoch.startTopEpoch ∨
-  a₂.epoch.doneTopEpoch < a₁.epoch.startTopEpoch ∨
-  EpochOrderedChain cuts L cid M₀ a₁ t₁ iters₁ a₂ t₂ iters₂
+  (a₁.async = false ∧ a₂.async = false ∧ a₁.epoch.doneTopEpoch < a₂.epoch.startTopEpoch) ∨
+  (a₁.async = false ∧ a₂.async = false ∧ a₂.epoch.doneTopEpoch < a₁.epoch.startTopEpoch) ∨
+  (a₁.async = false ∧ a₂.async = false ∧
+   EpochOrderedChain cuts L cid M₀ a₁ t₁ iters₁ a₂ t₂ iters₂
     a₁.epoch.loopChain a₂.epoch.loopChain
     a₁.epoch.topOrder a₁.epoch.beforeLoops a₁.epoch.afterLoops
-    a₂.epoch.topOrder a₂.epoch.beforeLoops a₂.epoch.afterLoops ∨
-  (∃ bp bg, (bp, bg) ∈ a₁.epoch.guardedBarBefore ∧ (bp, bg) ∈ a₂.epoch.guardedBarAfter ∧
+    a₂.epoch.topOrder a₂.epoch.beforeLoops a₂.epoch.afterLoops) ∨
+  (a₁.async = false ∧ a₂.async = false ∧
+   ∃ bp bg, (bp, bg) ∈ a₁.epoch.guardedBarBefore ∧ (bp, bg) ∈ a₂.epoch.guardedBarAfter ∧
     isCtaUniformTerm bg = true ∧
     (HoldsIn (iterListEnv (cutThreadEnv cuts L cid t₁) iters₁) M₀ bg ∨
      HoldsIn (iterListEnv (cutThreadEnv cuts L cid t₂) iters₂) M₀ bg)) ∨
-  (∃ bp bg, (bp, bg) ∈ a₂.epoch.guardedBarBefore ∧ (bp, bg) ∈ a₁.epoch.guardedBarAfter ∧
+  (a₁.async = false ∧ a₂.async = false ∧
+   ∃ bp bg, (bp, bg) ∈ a₂.epoch.guardedBarBefore ∧ (bp, bg) ∈ a₁.epoch.guardedBarAfter ∧
     isCtaUniformTerm bg = true ∧
     (HoldsIn (iterListEnv (cutThreadEnv cuts L cid t₂) iters₂) M₀ bg ∨
      HoldsIn (iterListEnv (cutThreadEnv cuts L cid t₁) iters₁) M₀ bg)) ∨
@@ -9801,14 +9820,36 @@ theorem EpochOrderedInCta.symm
     {a₂ : SharedAccessSummary} {t₂ : Nat} {iters₂ : List (Nat × Nat)}
     (h : EpochOrderedInCta cuts L cid M₀ a₁ t₁ iters₁ a₂ t₂ iters₂) :
     EpochOrderedInCta cuts L cid M₀ a₂ t₂ iters₂ a₁ t₁ iters₁ := by
-  rcases h with h1a | h1b | hc | hgb1 | hgb2 | hte1 | hte2
-  · exact Or.inr (Or.inl h1a)
-  · exact Or.inl h1b
-  · exact Or.inr (Or.inr (Or.inl (EpochOrderedChain.symm hc)))
-  · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hgb1))))
-  · exact Or.inr (Or.inr (Or.inr (Or.inl hgb2)))
+  rcases h with ⟨ha1, ha2, h1a⟩ | ⟨ha1, ha2, h1b⟩ | ⟨ha1, ha2, hc⟩ | ⟨ha1, ha2, hgb1⟩ | ⟨ha1, ha2, hgb2⟩ | hte1 | hte2
+  · exact Or.inr (Or.inl ⟨ha2, ha1, h1a⟩)
+  · exact Or.inl ⟨ha2, ha1, h1b⟩
+  · exact Or.inr (Or.inr (Or.inl ⟨ha2, ha1, EpochOrderedChain.symm hc⟩))
+  · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨ha2, ha1, hgb1⟩))))
+  · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨ha2, ha1, hgb2⟩)))
   · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hte1)))))
   · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hte2)))))
+
+/-- Check that every `mbarArrive` / `mbarArriveDyn` in `items` is cumulative releasing (`releasing = true`). -/
+def itemsAllMbarArrivesReleasing : List SyncItemSummary → Bool
+  | [] => true
+  | .op _ _ _ (.mbarArrive _ _ _ rel) _ :: rest => rel && itemsAllMbarArrivesReleasing rest
+  | .op _ _ _ (.mbarArriveDyn _ _ _ rel) _ :: rest => rel && itemsAllMbarArrivesReleasing rest
+  | .op .. :: rest => itemsAllMbarArrivesReleasing rest
+  | .loop _ _ _ _ _ _ body :: rest => itemsAllMbarArrivesReleasing body && itemsAllMbarArrivesReleasing rest
+
+/-- Check that every `mbarArrive` / `mbarArriveDyn` across all groups of `S` is cumulative releasing. -/
+def allMbarArrivesReleasing (S : DlfSummary) : Bool :=
+  S.groups.all fun g => itemsAllMbarArrivesReleasing g.items
+
+/-- Memory-causality phase-edge filter on `S.syncModel` (PTX ISA §8.9.1.1, §9.7.17.4): excludes
+non-cumulative CTA→copy-thread `copyObjId` edges (`o % 5 = 2`), non-cumulative `wgObjId` edges
+(`o % 5 = 3`), and non-releasing mbarrier arrivals (`mbarArrive ... false`). -/
+def memPhaseAllowRaw (S : DlfSummary) (L : Launch 𝕜) (cid : Dim3) (M₀ : Mem 𝕜) (cuts : CutVal)
+    (a b : SyncEv (S.numSyncThreads L cid M₀ cuts)) : Prop :=
+  (a.1.1 < S.ntid → b.1.1 < S.ntid) ∧
+  (a.1.1 < S.ntid → ∀ o, (S.syncModel L cid M₀ cuts).contribObj? a = some o → o % 5 ≠ 2 ∧ o % 5 ≠ 3) ∧
+  (a.1.1 < S.ntid → (∃ o, (S.syncModel L cid M₀ cuts).contribObj? a = some o ∧ o % 5 = 0) →
+    allMbarArrivesReleasing S = true)
 
 /-- Synchronization event `e` in `M` matches anchor `an` for thread `t` at `(cuts, L, cid, M₀, iters)`. -/
 def AnchorEventMatches {T : Nat} (M : SyncModel T) (P : SyncPlan T)
@@ -9821,21 +9862,22 @@ def AnchorEventMatches {T : Nat} (M : SyncModel T) (P : SyncPlan T)
   (if an.isContrib then M.contribObj? e = some obj else M.waitObj? e = some obj) ∧
   evalInt env M₀ an.num = some (P.num e)
 
-/-- Happens-before ordering via `S.sync.syncModel` (`M.Before P`) between a release anchor
-`an₁ ∈ a₁.epoch.syncEnds` and an acquire anchor `an₂ ∈ a₂.epoch.syncStarts`, respecting PTX ISA
-§8.9.5 mixed-proxy rules (same proxy in CTA, WAR read→write, or `fence.proxy.async` / TMA
-completion establishing cross-proxy visibility). -/
+/-- Happens-before ordering via `S.sync.syncModel` (`M.BeforeWhen P (memPhaseAllowRaw S.sync ...)`)
+between a release anchor `an₁ ∈ a₁.epoch.syncEnds` and an acquire anchor `an₂ ∈ a₂.epoch.syncStarts`,
+respecting PTX ISA §8.9.5 mixed-proxy rules (same proxy in CTA, async→generic post-completion
+visibility, or explicit `fence.proxy.async` on `an₁` for generic→async — including generic-read
+before async-write WAR) and PTX ISA §8.9.1.1 non-cumulative async edges. -/
 def SyncModelOrdered (S : DrfSummary) (cuts : CutVal) (L : Launch 𝕜) (cid : Dim3) (M₀ : Mem 𝕜)
     (a₁ : SharedAccessSummary) (t₁ : Nat) (iters₁ : List (Nat × Nat))
     (a₂ : SharedAccessSummary) (t₂ : Nat) (iters₂ : List (Nat × Nat)) : Prop :=
   let M := S.sync.syncModel L cid M₀ cuts
   let P := S.sync.syncPlan L cid M₀ cuts
   ∃ an₁ ∈ a₁.epoch.syncEnds, ∃ an₂ ∈ a₂.epoch.syncStarts,
-    (a₁.async = a₂.async ∨ (a₁.write = false ∧ a₂.write = true) ∨ an₁.proxyFenced = true) ∧
+    (a₁.async = a₂.async ∨ a₁.async = true ∨ an₁.proxyFenced = true) ∧
     ∃ e₁ e₂,
       AnchorEventMatches M P cuts L cid M₀ t₁ iters₁ an₁ e₁ ∧
       AnchorEventMatches M P cuts L cid M₀ t₂ iters₂ an₂ e₂ ∧
-      M.Before P e₁ e₂
+      M.BeforeWhen P (memPhaseAllowRaw S.sync L cid M₀ cuts) e₁ e₂
 
 /-- Combined intra-CTA happens-before ordering: either structured epoch/barrier/thread-end ordering
 (`EpochOrderedInCta`) or concrete `SyncModel` happens-before (`SyncModelOrdered`, in either direction). -/
@@ -11767,6 +11809,7 @@ theorem checkNotLastIterGuardWithDone_sound
     · push_cast; omega
 
 def topEpochSeparated (a₁ a₂ : SharedAccessSummary) : Bool :=
+  !a₁.async && !a₂.async &&
   decide (a₁.epoch.doneTopEpoch < a₂.epoch.startTopEpoch ∨
           a₂.epoch.doneTopEpoch < a₁.epoch.startTopEpoch)
 
@@ -11775,9 +11818,12 @@ private theorem epochOrdered_of_topSep {cuts : CutVal} {L : Launch 𝕜} {cid : 
     {t₁ : Nat} {it₁ : List (Nat × Nat)} {t₂ : Nat} {it₂ : List (Nat × Nat)}
     (h : topEpochSeparated a₁ a₂ = true) :
     EpochOrderedInCta cuts L cid M₀ a₁ t₁ it₁ a₂ t₂ it₂ := by
-  rcases of_decide_eq_true h with h1 | h2
-  · exact Or.inl h1
-  · exact Or.inr (Or.inl h2)
+  unfold topEpochSeparated at h
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨⟨ha1, ha2⟩, hsep⟩ := h
+  rcases of_decide_eq_true hsep with h1 | h2
+  · exact Or.inl ⟨ha1, ha2, h1⟩
+  · exact Or.inr (Or.inl ⟨ha1, ha2, h2⟩)
 
 /-- Recursive computable epoch checker along `(c₁, c₂ : List LoopEpochPlacement)`, returning
 `(allOrd, diffAllItersOrd, sameThreadSameItersOrd)`. -/
@@ -11849,7 +11895,9 @@ def checkEpochChain (a₁ a₂ : SharedAccessSummary) :
 
 /-- Compute `(allOrd, diffAllItersOrd, sameThreadSameItersOrd)` between `a₁` and `a₂`. -/
 def checkEpochPair (a₁ a₂ : SharedAccessSummary) : Bool × Bool × Bool :=
-  if topEpochSeparated a₁ a₂ then
+  if a₁.async || a₂.async then
+    (false, false, false)
+  else if topEpochSeparated a₁ a₂ then
     (true, true, true)
   else
     checkEpochChain a₁ a₂ a₁.epoch.loopChain a₂.epoch.loopChain
@@ -12136,9 +12184,13 @@ theorem checkEpochPair_all_sound {a₁ a₂ : SharedAccessSummary}
     (hec₂ : EpochCondsAt cuts L cid M₀ a₂ t₂ iters₂) :
     EpochOrderedInCta cuts L cid M₀ a₁ t₁ iters₁ a₂ t₂ iters₂ := by
   unfold checkEpochPair at h
-  split_ifs at h with htop
-  · exact epochOrdered_of_topSep htop
-  · exact Or.inr (Or.inr (Or.inl ((checkEpochChain_sound hocc₁ hocc₂ hec₁.topPre hec₂.topPre hec₁.loops hec₂.loops).1 h)))
+  by_cases has : (a₁.async || a₂.async) = true
+  · simp [has] at h
+  · rw [if_neg has] at h
+    split_ifs at h with htop
+    · exact epochOrdered_of_topSep htop
+    · simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at has
+      exact Or.inr (Or.inr (Or.inl ⟨has.1, has.2, (checkEpochChain_sound hocc₁ hocc₂ hec₁.topPre hec₂.topPre hec₁.loops hec₂.loops).1 h⟩))
 
 theorem checkEpochPair_diffAllIters_sound {a₁ a₂ : SharedAccessSummary}
     (h : (checkEpochPair a₁ a₂).2.1 = true)
@@ -12152,11 +12204,15 @@ theorem checkEpochPair_diffAllIters_sound {a₁ a₂ : SharedAccessSummary}
     EpochOrderedInCta cuts L cid M₀ a₁ t₁ iters₁ a₂ t₂ iters₂ ∨
     (∀ d ∈ a₁.epoch.loopChain.map (·.depth), ∃ k, iters₁.lookup d = some k ∧ iters₂.lookup d = some k) := by
   unfold checkEpochPair at h
-  split_ifs at h with htop
-  · exact Or.inl (epochOrdered_of_topSep htop)
-  · rcases (checkEpochChain_sound hocc₁ hocc₂ hec₁.topPre hec₂.topPre hec₁.loops hec₂.loops).2.1 h with hord | hd
-    · exact Or.inl (Or.inr (Or.inr (Or.inl hord)))
-    · exact Or.inr hd
+  by_cases has : (a₁.async || a₂.async) = true
+  · simp [has] at h
+  · rw [if_neg has] at h
+    split_ifs at h with htop
+    · exact Or.inl (epochOrdered_of_topSep htop)
+    · simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at has
+      rcases (checkEpochChain_sound hocc₁ hocc₂ hec₁.topPre hec₂.topPre hec₁.loops hec₂.loops).2.1 h with hord | hd
+      · exact Or.inl (Or.inr (Or.inr (Or.inl ⟨has.1, has.2, hord⟩)))
+      · exact Or.inr hd
 
 theorem checkEpochPair_sameThread_sound {a₁ a₂ : SharedAccessSummary}
     (h : (checkEpochPair a₁ a₂).2.2 = true)
@@ -12170,9 +12226,13 @@ theorem checkEpochPair_sameThread_sound {a₁ a₂ : SharedAccessSummary}
     (ht : t₁ = t₂) :
     EpochOrderedInCta cuts L cid M₀ a₁ t₁ iters₁ a₂ t₂ iters₂ := by
   unfold checkEpochPair at h
-  split_ifs at h with htop
-  · exact epochOrdered_of_topSep htop
-  · exact Or.inr (Or.inr (Or.inl ((checkEpochChain_sound hocc₁ hocc₂ hec₁.topPre hec₂.topPre hec₁.loops hec₂.loops).2.2 h ht)))
+  by_cases has : (a₁.async || a₂.async) = true
+  · simp [has] at h
+  · rw [if_neg has] at h
+    split_ifs at h with htop
+    · exact epochOrdered_of_topSep htop
+    · simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at has
+      exact Or.inr (Or.inr (Or.inl ⟨has.1, has.2, (checkEpochChain_sound hocc₁ hocc₂ hec₁.topPre hec₂.topPre hec₁.loops hec₂.loops).2.2 h ht⟩))
 
 /-- Computable interval-range disjointness check between `a₁` and `a₂`. -/
 def checkSymTypedRangeDisjoint (ntid : Nat) (a₁ a₂ : SharedAccessSummary) : Bool :=
@@ -12328,16 +12388,17 @@ def impliesConjuncts (g target : SymTerm) : Bool :=
   (collectConjuncts target).all fun c => gs.any (conjImplies · c)
 
 def guardedBarSeparated (a₁ a₂ : SharedAccessSummary) : Bool :=
-  (!a₁.epoch.guardedBarBefore.isEmpty && !a₂.epoch.guardedBarAfter.isEmpty &&
-   a₁.epoch.guardedBarBefore.any fun (bp, bg) =>
-     isCtaUniformTerm bg &&
-     a₂.epoch.guardedBarAfter.any (fun (bp', bg') => Nat.beq bp bp' && symTermEq bg bg') &&
-     (impliesConjuncts a₁.guard bg || impliesConjuncts a₂.guard bg)) ||
-  (!a₂.epoch.guardedBarBefore.isEmpty && !a₁.epoch.guardedBarAfter.isEmpty &&
-   a₂.epoch.guardedBarBefore.any fun (bp, bg) =>
-     isCtaUniformTerm bg &&
-     a₁.epoch.guardedBarAfter.any (fun (bp', bg') => Nat.beq bp bp' && symTermEq bg bg') &&
-     (impliesConjuncts a₂.guard bg || impliesConjuncts a₁.guard bg))
+  !a₁.async && !a₂.async &&
+  ((!a₁.epoch.guardedBarBefore.isEmpty && !a₂.epoch.guardedBarAfter.isEmpty &&
+    a₁.epoch.guardedBarBefore.any fun (bp, bg) =>
+      isCtaUniformTerm bg &&
+      a₂.epoch.guardedBarAfter.any (fun (bp', bg') => Nat.beq bp bp' && symTermEq bg bg') &&
+      (impliesConjuncts a₁.guard bg || impliesConjuncts a₂.guard bg)) ||
+   (!a₂.epoch.guardedBarBefore.isEmpty && !a₁.epoch.guardedBarAfter.isEmpty &&
+    a₂.epoch.guardedBarBefore.any fun (bp, bg) =>
+      isCtaUniformTerm bg &&
+      a₁.epoch.guardedBarAfter.any (fun (bp', bg') => Nat.beq bp bp' && symTermEq bg bg') &&
+      (impliesConjuncts a₂.guard bg || impliesConjuncts a₁.guard bg)))
 
 private theorem holdsIn_and_intro_early {env : Var → Option (Val 𝕜)} {M₀ : Mem 𝕜} {a b : SymTerm}
     (ha : HoldsIn env M₀ a) (hb : HoldsIn env M₀ b) :
@@ -12619,11 +12680,13 @@ private theorem epochOrdered_of_guardedBarSep
       have hh := holdsIn_of_impliesConjuncts hi2 hg₂
       unfold HoldsIn at hh ⊢
       rw [← evalVal_accessValEnv_eq_iterListEnv_of_ctaUniform cuts L cid M₀ tu₂ pu₂ iu₂ huni]; exact hh
-  rcases Bool.or_eq_true_iff.mp h with h12 | h21
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨⟨ha1, ha2⟩, hdir⟩ := h
+  rcases Bool.or_eq_true_iff.mp hdir with h12 | h21
   · simp only [Bool.and_eq_true] at h12
-    exact Or.inr (Or.inr (Or.inr (Or.inl (oneDir h12.2 hocc₁.2.2.2 hocc₂.2.2.2))))
+    exact Or.inr (Or.inr (Or.inr (Or.inl ⟨ha1, ha2, oneDir h12.2 hocc₁.2.2.2 hocc₂.2.2.2⟩)))
   · simp only [Bool.and_eq_true] at h21
-    exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (oneDir h21.2 hocc₂.2.2.2 hocc₁.2.2.2)))))
+    exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨ha1, ha2, oneDir h21.2 hocc₂.2.2.2 hocc₁.2.2.2⟩))))
 
 /-- Combine two `(tid, accessPart)`-pure guards, simplifying `.const 1` without `withPtrEqDecEq`. -/
 def mkAndGuard : SymTerm → SymTerm → SymTerm
@@ -18646,7 +18709,7 @@ def checkSelfSameThreadReducesToParts (a : SharedAccessSummary) : Bool :=
   a.iters.isEmpty ||
   (decide ((a.iters.map (·.1)).Nodup) &&
    (a.iters.map (·.1) == a.epoch.loopChain.map (·.depth)) &&
-   (!a.engine || (checkEpochPair a a).2.1))
+   ((!a.engine && !a.async) || (checkEpochPair a a).2.1))
 
 def checkCoverPairSingle (diffTid : Bool)
     (bytes₁ : Nat) (emp₁ : Bool) (mn₁ mx₁ : Nat) (seq₁ : PairSeq)
@@ -18674,7 +18737,7 @@ def checkDagPairWitnessWithEp (ntid : Nat) (dag : SymDag)
     a₁.iters.isEmpty ||
     (decide ((a₁.iters.map (·.1)).Nodup) &&
      (a₁.iters.map (·.1) == a₁.epoch.loopChain.map (·.depth)) &&
-     (!a₁.engine || ep.2.1))
+     ((!a₁.engine && !a₁.async) || ep.2.1))
   match m₁.boolBr?, m₂.boolBr? with
   | none, none =>
     if i < j then
@@ -18812,6 +18875,7 @@ def toNatTypedRange (ntid parts bytes : Nat) (addr : SymTerm) : Option (Nat × N
 
 structure LiteSiteInfo where
   write         : Bool
+  async         : Bool
   engine        : Bool
   group         : Nat
   bytes         : Nat
@@ -18833,6 +18897,7 @@ def findOwnerGroupIdx : Nat → List (List Nat × TaggedSpanSeq) → Nat → Opt
 def toLiteSite (ntid : Nat) (ownerGroups : List (List Nat × TaggedSpanSeq))
     (i : Nat) (a : SharedAccessSummary) : LiteSiteInfo where
   write         := a.write
+  async         := a.async
   engine        := a.engine
   group         := a.group
   bytes         := a.bytes
@@ -18908,7 +18973,9 @@ def checkLiteEpochChain (eng₁ eng₂ : Bool) (grp₁ grp₂ : Nat) :
     else (false, false, false)
 
 def checkLiteEpochPair (li₁ li₂ : LiteSiteInfo) : Bool × Bool × Bool :=
-  if Nat.ble (Nat.add li₁.doneTopEpoch 1) li₂.startTopEpoch ||
+  if li₁.async || li₂.async then
+    (false, false, false)
+  else if Nat.ble (Nat.add li₁.doneTopEpoch 1) li₂.startTopEpoch ||
      Nat.ble (Nat.add li₂.doneTopEpoch 1) li₁.startTopEpoch then
     (true, true, true)
   else
@@ -19055,11 +19122,16 @@ private theorem checkLiteEpochPair_eq (ntid : Nat) (ogs : List (List Nat × Tagg
         have := Nat.le_of_ble_eq_true h1; change a₁.epoch.doneTopEpoch + 1 ≤ _ at this; omega
       simp [ha]
   rw [hble_eq]
-  split_ifs
-  · rfl
-  · exact checkLiteEpochChain_eq a₁ a₂ a₁.epoch.loopChain a₂.epoch.loopChain
-      a₁.epoch.topOrder a₁.epoch.beforeLoops a₁.epoch.afterLoops
-      a₂.epoch.topOrder a₂.epoch.beforeLoops a₂.epoch.afterLoops
+  by_cases has : (a₁.async || a₂.async) = true
+  · simp [has]
+  · have ha1 : a₁.async = false := by cases h1 : a₁.async <;> simp_all
+    have ha2 : a₂.async = false := by cases h2 : a₂.async <;> simp_all
+    simp only [ha1, ha2, Bool.or_self, Bool.not_false, Bool.true_and, Bool.false_eq_true, ↓reduceIte]
+    split_ifs
+    · rfl
+    · exact checkLiteEpochChain_eq a₁ a₂ a₁.epoch.loopChain a₂.epoch.loopChain
+        a₁.epoch.topOrder a₁.epoch.beforeLoops a₁.epoch.afterLoops
+        a₂.epoch.topOrder a₂.epoch.beforeLoops a₂.epoch.afterLoops
 
 def checkSymTypedRangeDisjointLite : Option (Nat × Nat) → Option (Nat × Nat) → Bool
   | some (lo₁, hi₁), some (lo₂, hi₂) => Nat.ble hi₁ lo₂ || Nat.ble hi₂ lo₁
@@ -19226,19 +19298,19 @@ private theorem forceLiteLoopsK_eq {α : Type} : ∀ (xs : List LiteLoopInfo) (k
 
 private def forceLiteSiteK {α : Type} (li : LiteSiteInfo) (k : LiteSiteInfo → α) : α :=
   match li with
-  | ⟨f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11⟩ =>
-    SymDag.forceBoolK f0 fun b0 => SymDag.forceBoolK f1 fun b1 =>
+  | ⟨f0, fa, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11⟩ =>
+    SymDag.forceBoolK f0 fun b0 => SymDag.forceBoolK fa fun ba => SymDag.forceBoolK f1 fun b1 =>
     SymDag.forceNatK f2 fun n2 => SymDag.forceNatK f3 fun n3 =>
     SymDag.forceNatK f4 fun n4 => SymDag.forceNatK f5 fun n5 => SymDag.forceNatK f6 fun n6 =>
     forceNatPairsK f7 fun f7' => SymDag.forceNatListK f8 fun f8' =>
     forceLiteLoopsK f9 fun f9' => forceOptNatPairK f10 fun f10' => forceOptNatK f11 fun f11' =>
-      k ⟨b0, b1, n2, n3, n4, n5, n6, f7', f8', f9', f10', f11'⟩
+      k ⟨b0, ba, b1, n2, n3, n4, n5, n6, f7', f8', f9', f10', f11'⟩
 
 private theorem forceLiteSiteK_eq {α : Type} (li : LiteSiteInfo) (k : LiteSiteInfo → α) :
     forceLiteSiteK li k = k li := by
-  rcases li with ⟨f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11⟩
+  rcases li with ⟨f0, fa, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11⟩
   unfold forceLiteSiteK; dsimp only
-  rw [SymDag.forceBoolK_eq, SymDag.forceBoolK_eq, SymDag.forceNatK_eq, SymDag.forceNatK_eq,
+  rw [SymDag.forceBoolK_eq, SymDag.forceBoolK_eq, SymDag.forceBoolK_eq, SymDag.forceNatK_eq, SymDag.forceNatK_eq,
       SymDag.forceNatK_eq, SymDag.forceNatK_eq, SymDag.forceNatK_eq, forceNatPairsK_eq,
       SymDag.forceNatListK_eq, forceLiteLoopsK_eq, forceOptNatPairK_eq, forceOptNatK_eq]
 
@@ -19469,14 +19541,14 @@ private theorem self_sameThread_parts_or_ordered {a : SharedAccessSummary} {i : 
   · simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hlp
     obtain ⟨⟨hnd, hm_lc⟩, heng_or⟩ := hlp
     rcases Bool.or_eq_true_iff.mp heng_or with hne_eng | hdiff
-    · simp only [Bool.not_eq_true'] at hne_eng
+    · simp only [Bool.and_eq_true, Bool.not_eq_true'] at hne_eng
       have hmem_lp : ∀ lp ∈ a.epoch.loopChain, lp.depth ∈ a.iters.map (·.1) := by
         intro lp hlp_in
         rw [hm_lc]
         exact List.mem_map.mpr ⟨lp, hlp_in, rfl⟩
-      rcases syncSelf_chain_or_all_depths (M₀ := M₀) hne_eng hocc₁.2.2.1.1 hocc₂.2.2.1.1
+      rcases syncSelf_chain_or_all_depths (M₀ := M₀) hne_eng.1 hocc₁.2.2.1.1 hocc₂.2.2.1.1
           a.epoch.loopChain a.epoch.topOrder a.epoch.beforeLoops a.epoch.afterLoops hmem_lp with hch | hall
-      · exact Or.inl (Or.inr (Or.inr (Or.inl hch)))
+      · exact Or.inl (Or.inr (Or.inr (Or.inl ⟨hne_eng.2, hne_eng.2, hch⟩)))
       · exact Or.inr (hp_of_it (iters_eq_of_all_depths hnd hocc₁.2.2.1.1 hocc₂.2.2.1.1
           (fun d hd => hall d (hm_lc ▸ hd))))
     · have hsame : checkSameItersWhenUnordered a a = true := by
