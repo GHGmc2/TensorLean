@@ -235,6 +235,29 @@ def inScope (sc : Scope) (e₁ e₂ : EventInfo Val) : Prop :=
   | .cluster => e₁.cluster = e₂.cluster
   | .gpu | .sys => True
 
+def isReleaseSync (sc : Scope) (e : EventInfo Val) : Prop :=
+  match e.kind with
+  | .sync sc' .release | .sync sc' .acqRel => sc' = sc
+  | _ => False
+
+def isAcquireSync (sc : Scope) (e : EventInfo Val) : Prop :=
+  match e.kind with
+  | .sync sc' .acquire | .sync sc' .acqRel => sc' = sc
+  | _ => False
+
+def syncScoped (e₁ e₂ : EventInfo Val) : Prop :=
+  ∃ s₁ s₂, e₁.isReleaseSync s₁ ∧ e₂.isAcquireSync s₂ ∧ e₁.inScope s₁ e₂ ∧ e₂.inScope s₂ e₁
+
+theorem not_syncScoped_of_relaxed_left {e₁ e₂ : EventInfo Val} {sc : Scope}
+    (h : e₁.kind = .sync sc .relaxed) : ¬ e₁.syncScoped e₂ := by
+  rintro ⟨s₁, _, hrel, _, _, _⟩
+  simp [isReleaseSync, h] at hrel
+
+theorem not_syncScoped_of_relaxed_right {e₁ e₂ : EventInfo Val} {sc : Scope}
+    (h : e₂.kind = .sync sc .relaxed) : ¬ e₁.syncScoped e₂ := by
+  rintro ⟨_, s₂, _, hacq, _, _⟩
+  simp [isAcquireSync, h] at hacq
+
 end EventInfo
 
 structure PTXGraph (Ev : Type) (Val : Type) where
@@ -322,10 +345,16 @@ def strongComm (x y : Ev) : Prop :=
 
 def BaseCausalityAcyclic : Prop := ∀ e, ¬ G.baseCausality e e
 
+def swValid (x y : Ev) : Prop :=
+  (G.info x).syncScoped (G.info y) ∨
+  ((G.info x).kind = .other ∧ G.proxyOf y = some .async ∧ (G.info x).cluster = (G.info y).cluster) ∨
+  (G.proxyOf x = some .async ∧ ∃ s₂, (G.info y).isAcquireSync s₂ ∧ (G.info y).inScope s₂ (G.info x))
+
 structure PTXValid : Prop where
   po_irrefl : ∀ e, ¬ G.po e e
   po_trans : ∀ x y z, G.po x y → G.po y z → G.po x z
   po_same_tid : ∀ x y, G.po x y → (G.info x).tid = (G.info y).tid
+  sw_wf : ∀ x y, G.sw x y → G.swValid x y
   rf_total : ∀ r b, G.isRead r → G.touches r b → ∃ src, G.rf b src r
   rf_unique : ∀ r b src₁ src₂, G.rf b src₁ r → G.rf b src₂ r → src₁ = src₂
   rf_some_wf : ∀ b w r, G.rf b (some w) r →
@@ -349,6 +378,31 @@ structure PTXValid : Prop where
   atomicity_some : ∀ b w₀ r w', G.isRMW r → G.rf b (some w₀) r →
     ¬ (G.co b w₀ w' ∧ G.co b w' r)
   atomicity_none : ∀ b r w', G.isRMW r → G.rf b none r → ¬ G.co b w' r
+
+theorem PTXValid.not_sw_of_relaxed_left (hv : G.PTXValid) {x y : Ev} {sc : Scope}
+    (h : (G.info x).kind = .sync sc .relaxed) : ¬ G.sw x y := by
+  intro hsw
+  rcases hv.sw_wf x y hsw with hsc | ⟨ho, _, _⟩ | ⟨hp, _⟩
+  · exact EventInfo.not_syncScoped_of_relaxed_left h hsc
+  · simp [h] at ho
+  · simp [proxyOf, EventInfo.proxyOf, h] at hp
+
+theorem PTXValid.not_sw_of_relaxed_right (hv : G.PTXValid) {x y : Ev} {sc : Scope}
+    (h : (G.info y).kind = .sync sc .relaxed) : ¬ G.sw x y := by
+  intro hsw
+  rcases hv.sw_wf x y hsw with hsc | ⟨_, hp, _⟩ | ⟨_, _, ha, _⟩
+  · exact EventInfo.not_syncScoped_of_relaxed_right h hsc
+  · simp [proxyOf, EventInfo.proxyOf, h] at hp
+  · simp [EventInfo.isAcquireSync, h] at ha
+
+theorem PTXValid.sw_cta_same_cta (hv : G.PTXValid) {x y : Ev} {sem₁ : SyncSem}
+    (hx : (G.info x).kind = .sync .cta sem₁)
+    (hsw : G.sw x y) : (G.info x).cta = (G.info y).cta := by
+  rcases hv.sw_wf x y hsw with ⟨s₁, _, hrel, _, hin₁, _⟩ | ⟨ho, _, _⟩ | ⟨hp, _⟩
+  · cases sem₁ <;> simp [EventInfo.isReleaseSync, hx] at hrel
+    all_goals subst hrel; exact hin₁
+  · simp [hx] at ho
+  · simp [proxyOf, EventInfo.proxyOf, hx] at hp
 
 /-! ## 3. Sequential SC+Async Execution Traces (`IsSCTrace`) -/
 
