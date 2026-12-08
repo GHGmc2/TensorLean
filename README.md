@@ -6,7 +6,8 @@
 <p align="center">
   <a href="https://arxiv.org/abs/2612.05654"><b>Paper</b></a> &nbsp;·&nbsp;
   <a href="https://tensorlean.ai"><b>Blog</b></a> &nbsp;·&nbsp;
-  <a href="https://github.com/TensorLean/TensorLean.proof"><b>Proofs</b></a>
+  <a href="https://github.com/TensorLean/TensorLean.proof"><b>Proofs</b></a> &nbsp;·&nbsp;
+  <a href="https://huggingface.co/datasets/gxyang/TensorLean"><b>Hugging Face</b></a>
 </p>
 
 ---
